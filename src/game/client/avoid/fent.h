@@ -60,6 +60,7 @@ namespace OpenKrx
 		void OnShutdown() override { Stop(); }
 		void OnRender() override;
 		void UpdateScanCamera();
+		void EndScanCamera();
 		void Update();
 		void Stop();
 		bool Running() const { return m_Running.load(); }
@@ -71,7 +72,7 @@ namespace OpenKrx
 
 	private:
 		std::future<void> m_Worker;
-		std::atomic<bool> m_Running{false}, m_Cancel{false}, m_Done{false};
+		std::atomic<bool> m_Running{false}, m_Cancel{false}, m_Done{false}, m_StopAfterBatch{false};
 		std::mutex m_Mutex;
 		std::vector<CPathPoint> m_vPath;
 		std::vector<CNetObj_PlayerInput> m_vInputs;
@@ -79,9 +80,14 @@ namespace OpenKrx
 		std::unique_ptr<CGameWorld> m_pInitial;
 		std::array<CTuningParams, 256> m_aSearchTuning;
 		int m_Id = -1;
-		bool m_PausedForScan = false;
+		int m_Slot = -1;
+		int m_PausedScanSlot = -1;
 		vec2 m_ScanPosition = vec2(0, 0);
+		int m_ScanAimSlot = -1;
+		vec2 m_OriginalScanAim;
 		bool m_Failed = false;
+		void ToggleScanPause(int Slot);
+		void RestoreScanAim();
 		void Search(CSettings Settings, CFlowField Field);
 	};
 }

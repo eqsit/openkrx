@@ -25,18 +25,12 @@ namespace OpenKrx
 	namespace
 	{
 		constexpr float PI = 3.1415927410125732f;
-		constexpr float SHOT_STEP = 0.015707964077591896f;
-		constexpr float HAMMER_STEP = 0.09817477315664291f;
+		constexpr int PROJECTILE_TICKS = 31;
 
 		int RandomInt(int Min, int Max)
 		{
-			static std::mt19937 s_Rng(std::random_device{}());
+			thread_local std::mt19937 s_Rng(std::random_device{}());
 			return std::uniform_int_distribution<int>(Min, Max)(s_Rng);
-		}
-		float RandomAngle()
-		{
-			static std::mt19937 s_Rng(std::random_device{}());
-			return std::uniform_real_distribution<float>(0.0f, 2.0f * PI)(s_Rng);
 		}
 		vec2 QuantizedAim(vec2 Direction, float Radius)
 		{
@@ -173,7 +167,7 @@ namespace OpenKrx
 			}
 			return {};
 		}
-		CProbeResult ProjectileHits(const CGameWorld &Source, int ClientId, int TargetId, CNetObj_PlayerInput Input, const std::vector<CNetObj_PlayerInput> &vTargetInputs, bool TeamPlay, CGameClient *pGameClient)
+		CProbeResult ProjectileHits(const CGameWorld &Source, int ClientId, int TargetId, CNetObj_PlayerInput Input, const std::array<CNetObj_PlayerInput, PROJECTILE_TICKS> &aTargetInputs, bool TeamPlay, CGameClient *pGameClient)
 		{
 			CGameWorld World;
 			World.CopyWorldIsolated(&Source);
@@ -182,15 +176,14 @@ namespace OpenKrx
 				return {};
 			int Hit = -1;
 			Input.m_Fire = 1;
-			for(int Step = 0; Step <= 30; ++Step)
+			for(int Step = 0; Step < PROJECTILE_TICKS; ++Step)
 			{
 				auto *pLocal = World.GetCharacterById(ClientId);
 				auto *pTarget = World.GetCharacterById(TargetId);
 				if(!pLocal || !pTarget)
 					return {};
 				pLocal->OnDirectInput(&Input);
-				if(Step < (int)vTargetInputs.size())
-					pTarget->OnDirectInput(&vTargetInputs[Step]);
+				pTarget->OnDirectInput(&aTargetInputs[Step]);
 				for(CEntity *pEntity = World.FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pEntity; pEntity = pEntity->TypeNext())
 				{
 					auto *pProjectile = static_cast<CProjectile *>(pEntity);
@@ -202,8 +195,7 @@ namespace OpenKrx
 				}
 				++World.m_GameTick;
 				pLocal->OnPredictedInput(&Input);
-				if(Step < (int)vTargetInputs.size())
-					pTarget->OnPredictedInput(&vTargetInputs[Step]);
+				pTarget->OnPredictedInput(&aTargetInputs[Step]);
 				World.Tick();
 				if(Active(pGameClient, Hit))
 				{
@@ -368,7 +360,10 @@ namespace OpenKrx
 			// coordinates. 19ef00 is the legacy angle helper; 467030 is asinf.
 			const vec2 Difference = pTarget->m_Pos - pLocal->m_Pos;
 			const float Center = angle(Difference);
-			const float HalfArc = std::asin(std::clamp(28.0f / length(Difference), -1.0f, 1.0f));
+			const float Distance = length(Difference);
+			if(Distance < 28.0f)
+				return std::nullopt;
+			const float HalfArc = std::asin(28.0f / Distance);
 			const float Begin = Center - HalfArc - 0.1f;
 			const float End = Center + HalfArc + 0.1f;
 			const int Accuracy = Settings.m_Advanced ? Settings.m_Accuracy : 200;
@@ -406,14 +401,16 @@ namespace OpenKrx
 				return std::nullopt;
 			const int Fov = Settings.m_aWeapons[Weapon].m_Fov;
 			const float Span = Fov >= 315 ? PI * 2.0f : Fov * PI / 180.0f;
+			const float FirstAngle = angle(Mouse) - Span * 0.5f;
 			if(Weapon == WEAPON_HAMMER)
 			{
 				Input = WithAim(Input, vec2((int)Mouse.x, (int)Mouse.y));
 				if(HammerHits(Source, ClientId, Input))
 					return vec2(Input.m_TargetX, Input.m_TargetY);
-				const float Center = std::atan2(Mouse.y, Mouse.x);
-				for(float Angle = Center - Span * 0.5f; Angle < Center + Span * 0.5f; Angle += HAMMER_STEP)
+				const float Step = Span / 32.0f;
+				for(int Index = 0; Index < 32; ++Index)
 				{
+					const float Angle = FirstAngle + Index * Step;
 					const vec2 Aim = QuantizedAim(vec2(std::cos(Angle), std::sin(Angle)), Radius);
 					if(HammerHits(Source, ClientId, WithAim(Input, Aim)))
 						return Aim;
@@ -421,54 +418,43 @@ namespace OpenKrx
 				return std::nullopt;
 			}
 			const bool Laser = Weapon == WEAPON_LASER || (Weapon == WEAPON_SHOTGUN && Source.m_WorldConfig.m_IsDDRace);
-			if(Laser && LaserHits(Source, ClientId, -1, Input, 1, TeamPlay, pGameClient).m_Result == 0)
+			if(Laser && LaserHits(Source, ClientId, TargetId, Input, 1, TeamPlay, pGameClient).m_Result == 0)
 				return vec2(Input.m_TargetX, Input.m_TargetY);
-			std::vector<CScored> vCandidates;
-			std::vector<std::array<std::vector<CNetObj_PlayerInput>, 4>> vTrials;
-			const float Center = std::atan2(Mouse.y, Mouse.x);
-			for(float Angle = Center - Span * 0.5f; Angle < Center + Span * 0.5f; Angle += SHOT_STEP)
+			constexpr int Angles = 200;
+			const float Step = Span / Angles;
+			std::vector<CScored> vCandidates(Angles);
+			for(int Index = 0; Index < Angles; ++Index)
 			{
-				CScored Candidate;
-				Candidate.m_Input = WithAim(Input, QuantizedAim(vec2(std::cos(Angle), std::sin(Angle)), Radius));
-				vTrials.emplace_back();
-				if(!Laser && Settings.m_Advanced && Settings.m_GrenadeMovePrediction)
-				{
-					for(int Trial = 0; Trial < 4; ++Trial)
-					{
-						std::vector<CNetObj_PlayerInput> vInputs;
-						auto TargetInput = pTarget->DiagnosticLatestInput();
-						for(int Step = 0; Step < 30; ++Step)
-						{
-							if(Trial == 0)
-								TargetInput.m_Direction = TargetInput.m_Direction == 0;
-							else
-							{
-								TargetInput = {};
-								TargetInput.m_Direction = RandomInt(-1, 1);
-								const float Angle = RandomAngle();
-								const vec2 Aim = QuantizedAim(vec2(std::cos(Angle), std::sin(Angle)), Radius);
-								TargetInput.m_TargetX = (int)Aim.x;
-								TargetInput.m_TargetY = (int)Aim.y;
-								TargetInput.m_Jump = RandomInt(0, 1);
-								TargetInput.m_Fire = RandomInt(0, 1);
-								TargetInput.m_Hook = RandomInt(0, 1);
-							}
-							vInputs.push_back(TargetInput);
-						}
-						vTrials.back()[Trial] = std::move(vInputs);
-					}
-				}
-				vCandidates.push_back(Candidate);
+				const float Angle = FirstAngle + Index * Step;
+				vCandidates[Index].m_Input = WithAim(Input, QuantizedAim(vec2(std::cos(Angle), std::sin(Angle)), Radius));
 			}
+			const bool PredictMovement = !Laser && Settings.m_aWeapons[WEAPON_GRENADE].m_Enabled && Settings.m_GrenadeMovePrediction;
+			const bool Parallel = pEngine && pEngine->JobThreadCount() > 0;
+			const auto TargetInput = pTarget->DiagnosticLatestInput();
+			std::array<CNetObj_PlayerInput, PROJECTILE_TICKS> aBaseInputs;
+			aBaseInputs.fill(TargetInput);
 			ParallelPrediction(Source, pEngine, (int)vCandidates.size(), [&](const CGameWorld &Private, int Index) {
 				auto &Candidate = vCandidates[Index];
-				auto Probe = Laser ? LaserHits(Private, ClientId, TargetId, Candidate.m_Input, 14, TeamPlay, pGameClient) : ProjectileHits(Private, ClientId, TargetId, Candidate.m_Input, {pTarget->DiagnosticLatestInput()}, TeamPlay, pGameClient);
+				const auto Probe = Laser ? LaserHits(Private, ClientId, TargetId, Candidate.m_Input, 14, TeamPlay, pGameClient) :
+							   ProjectileHits(Private, ClientId, TargetId, Candidate.m_Input, aBaseInputs, TeamPlay, pGameClient);
 				Candidate.m_Result = Probe.m_Result;
 				Candidate.m_HitTick = Probe.m_HitTick;
-				if(!Laser && Settings.m_Advanced && Settings.m_GrenadeMovePrediction)
-					for(const auto &Trial : vTrials[Index])
-						if(ProjectileHits(Private, ClientId, TargetId, Candidate.m_Input, Trial, TeamPlay, pGameClient).m_Result > 0)
-							++Candidate.m_RobustHits;
+				if(!PredictMovement || Probe.m_Result <= 0)
+					return;
+				auto aTrial = aBaseInputs;
+				if(Parallel)
+				{
+					auto TrialInput = TargetInput;
+					for(int Tick = 0; Tick < PROJECTILE_TICKS; ++Tick)
+					{
+						if(Tick % 5 == 0)
+							TrialInput.m_Direction = RandomInt(-1, 1);
+						if(Tick % 7 == 0)
+							TrialInput.m_Jump = RandomInt(0, 1);
+						aTrial[Tick] = TrialInput;
+					}
+				}
+				Candidate.m_RobustHits = ProjectileHits(Private, ClientId, TargetId, Candidate.m_Input, aTrial, TeamPlay, pGameClient).m_Result > 0;
 			});
 			vCandidates.erase(std::remove_if(vCandidates.begin(), vCandidates.end(), [Laser](const CScored &C) { return C.m_Result < (Laser ? 0 : 1) || C.m_HitTick < 0; }), vCandidates.end());
 			if(vCandidates.empty())

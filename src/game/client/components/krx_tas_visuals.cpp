@@ -375,7 +375,7 @@ namespace OpenKrx
 		}
 		// The live world and the current TAS cursor can both have moved since
 		// recording started. Only this snapshot precedes the first input frame.
-		const bool Result = AddReplayFakeAim(m_Replay, *m_pInitialWorld, m_aIds, g_Config.m_KrxTasFakeAimMode, GameClient()->m_Controls.GetMaxMouseDistance());
+		const bool Result = AddReplayFakeAim(m_Replay, *m_pInitialWorld, m_aIds, g_Config.m_KrxTasFakeAimMode, GameClient()->m_Controls.GetMaxMouseDistance(), GameClient()->KrxEngine());
 		Message(Result ? "TAS: Fake aim added successfully." : "TAS: Fake aim would change the replay trajectory. Replay unchanged.");
 		return Result;
 	}

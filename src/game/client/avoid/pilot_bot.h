@@ -5,6 +5,7 @@
 #include <generated/protocol.h>
 
 #include <deque>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -52,13 +53,15 @@ public:
 
 class CPilotBot
 {
+	int m_ClientId = -1;
+	int m_Slot = -1;
 	int m_Mode = -1;
+	int m_FollowId = -1;
 	int m_FollowState = 0;
 	int m_StationaryTicks = 0;
 	int m_ReuseTicks = 0;
 	vec2 m_LastLocal = vec2(0, 0);
-	vec2 m_LastTarget = vec2(-1, -1);
-	vec2 m_PathTarget = vec2(-1, -1);
+	std::optional<vec2> m_PathTarget;
 	CNetObj_PlayerInput m_CachedInput = {};
 	bool m_HaveCachedInput = false;
 	std::deque<CNetObj_PlayerInput> m_qPlan;

@@ -350,12 +350,19 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 	if(IsKrxCharacterFrozen(pGameClient, ClientId))
 		return Input;
 	const int Mode = g_Config.m_AvoidPilotBotMode;
+	if(m_ClientId != ClientId || m_Slot != g_Config.m_ClDummy)
+	{
+		OnReset();
+		m_ClientId = ClientId;
+		m_Slot = g_Config.m_ClDummy;
+	}
 	if(Mode != m_Mode)
 	{
 		m_Mode = Mode;
 		m_qPlan.clear();
 		m_ReuseTicks = 0;
-		m_PathTarget = vec2(-1, -1);
+		m_PathTarget.reset();
+		pGameClient->m_Tas.ResetFollowPath();
 	}
 	CGameWorld World;
 	CMovementSequenceSearch::PrepareWorld(pGameClient, World, ClientId);
@@ -367,6 +374,17 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 		// 33aff0 reads character+2d0 = core+e8, produced by PreTick25b8b0.
 		m_CachedInput = pLocal->Core()->m_Input;
 		m_HaveCachedInput = true;
+	}
+	int TargetId = Mode == 2 ? ClosestPilotTarget(pGameClient, ClientId) : -1;
+	if(TargetId >= 0 && !World.GetCharacterById(TargetId))
+		TargetId = -1;
+	if(TargetId != m_FollowId)
+	{
+		m_FollowId = TargetId;
+		m_FollowState = m_StationaryTicks = m_ReuseTicks = 0;
+		m_qPlan.clear();
+		m_PathTarget.reset();
+		pGameClient->m_Tas.ResetFollowPath();
 	}
 	if(m_ReuseTicks > 0 && !m_qPlan.empty())
 	{
@@ -380,7 +398,7 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 	Context.m_Id = ClientId;
 	Context.m_Mode = Mode;
 	Context.m_Target = pLocal->m_Pos;
-	Context.m_TargetId = ClosestPilotTarget(pGameClient, ClientId);
+	Context.m_TargetId = TargetId;
 	if(Mode == 1)
 		Context.m_Target += pGameClient->m_Controls.m_aMousePos[g_Config.m_ClDummy];
 	else if(Mode == 2)
@@ -391,25 +409,32 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 		Context.m_Target = pTarget->m_Pos;
 		const float NearDistance = (float)pGameClient->m_aTuning[0].m_HookLength * 0.5f;
 		if(distance(pLocal->m_Pos, Context.m_Target) < NearDistance)
+		{
 			m_FollowState = m_StationaryTicks = 0;
+			if(m_PathTarget)
+			{
+				m_PathTarget.reset();
+				pGameClient->m_Tas.ResetFollowPath();
+			}
+		}
 		else
 		{
 			m_StationaryTicks = distance(pLocal->m_Pos, m_LastLocal) < 10.0f ? m_StationaryTicks + 1 : 0;
 			if(m_StationaryTicks > 100)
 				m_FollowState = 1;
-			if(m_FollowState == 1 && distance(Context.m_Target, m_LastTarget) > 192.0f)
-				m_PathTarget = vec2(-1, -1);
 		}
 		m_LastLocal = pLocal->m_Pos;
-		m_LastTarget = Context.m_Target;
 		Context.m_FollowPath = m_FollowState == 1;
-		if(Context.m_FollowPath && distance(Context.m_Target, m_PathTarget) > 192.0f)
+		if(Context.m_FollowPath)
 		{
-			m_PathTarget = Context.m_Target;
-			pGameClient->m_Tas.SetGoal(Context.m_Target);
+			if(!m_PathTarget || distance(Context.m_Target, *m_PathTarget) > 192.0f)
+				m_PathTarget = Context.m_Target;
+			Context.m_pField = pGameClient->m_Tas.FollowPlayerField(*m_PathTarget);
+			if(!Context.m_pField)
+				return Input;
 		}
 	}
-	if(Mode == 0 || Context.m_FollowPath)
+	if(Mode == 0)
 	{
 		pGameClient->m_Tas.UpdatePathFinding();
 		Context.m_pField = &pGameClient->m_Tas.FlowField();

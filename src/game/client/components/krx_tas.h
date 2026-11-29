@@ -14,6 +14,7 @@
 #include <atomic>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,7 +64,8 @@ namespace OpenKrx
 		void ImportInputs(const CGameWorld &Initial, int Id, const std::vector<CNetObj_PlayerInput> &vInputs);
 		void UpdatePathFinding();
 		const CFlowField &FlowField() const { return m_FlowField; }
-		void SetGoal(vec2 Goal);
+		const CFlowField *FollowPlayerField(vec2 Goal);
+		void ResetFollowPath();
 		void AnalyzeReplay();
 		const std::vector<unsigned char> &EditorTiles() const { return m_vTunnels; }
 
@@ -102,6 +104,10 @@ namespace OpenKrx
 		};
 		std::future<CPathResult> m_PathFuture;
 		std::shared_ptr<std::atomic<bool>> m_pPathCancel;
+		CFlowField m_FollowField;
+		std::optional<vec2> m_FollowGoal;
+		std::future<CFlowField> m_FollowFuture;
+		std::shared_ptr<std::atomic<bool>> m_pFollowCancel;
 		int m_LastLightTiles = -1, m_LastLightRadius = -1;
 		std::shared_ptr<IHttpRequest> m_pVaultRequest;
 		std::string m_VaultSha;
@@ -137,7 +143,8 @@ namespace OpenKrx
 		void HandleWorldEvents();
 		void AutoRewind();
 		bool MakePath(const char *pName, std::string &Path, bool Auto) const;
-		bool PathTileBlocked(int X, int Y, const std::vector<unsigned char> &vLight) const;
+		bool PathTileBlocked(int Index, unsigned char EditorTile) const;
+		void PathTiles(std::vector<unsigned char> &vBlocked, std::vector<unsigned char> &vFinishes) const;
 		void AutoTunnel();
 		void AutoFinish();
 	};

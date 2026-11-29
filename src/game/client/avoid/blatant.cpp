@@ -370,20 +370,25 @@ namespace OpenKrx
 		return Candidate;
 	}
 
+	bool CBlatantPlanner::ReleaseAutoDrag(CNetObj_PlayerInput &Input)
+	{
+		if(m_Settings.m_AutoDrag || !m_Dragged)
+			return false;
+		Input.m_Hook = 0;
+		m_Dragged = false;
+		return true;
+	}
+
 	std::optional<CNetObj_PlayerInput> CBlatantPlanner::Decide(IBlatantSimulation &World,
 		CNetObj_PlayerInput Input, vec2 MouseAim)
 	{
 		m_LastDecisionLife = -1;
 		m_Diagnostic = {};
+		const bool Released = ReleaseAutoDrag(Input);
 		if(!World.Valid())
 		{
 			m_Diagnostic.m_pReason = "invalid_world";
-			return std::nullopt;
-		}
-		if(!m_Settings.m_AutoDrag && m_Dragged)
-		{
-			Input.m_Hook = 0;
-			m_Dragged = false;
+			return Released ? std::optional{Input} : std::nullopt;
 		}
 
 		// 0x1402d2080 order: tracking, then the guard (Kick In Ticks), then the

@@ -89,6 +89,7 @@ public:
 		bool m_KrxPrediction = false;
 		bool m_KrxAvoidDeath = false;
 		bool m_KrxAvoidTeles = false;
+		bool m_KrxCapturedAvoid = false;
 		bool m_KrxExplosionStrengthValid = false;
 		float m_KrxExplosionStrength = 0.0f;
 	} m_WorldConfig{};

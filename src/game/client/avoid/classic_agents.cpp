@@ -105,7 +105,7 @@ namespace OpenKrx
 				//328230 reads character+0xa4, the previous-position pair following
 				// freeze fields (current core/entity position is+0x30).
 				const vec2 Pos = pCharacter->m_PrevPos;
-				const int Index = m_World.Collision()->GetPureMapIndex(vec2((int)Pos.x, (int)Pos.y));
+				const int Index = m_World.Collision()->GetPureMapIndex(Pos);
 				return m_World.Collision()->GetTileIndex(Index) == TILE_UNFREEZE || m_World.Collision()->GetFrontTileIndex(Index) == TILE_UNFREEZE;
 			}
 			CNetObj_PlayerInput CurrentInput() const override
@@ -503,6 +503,6 @@ namespace OpenKrx
 				      pClient->Collision()->CheckPoint(round_to_int(RenderPos.x - 14), round_to_int(RenderPos.y + 19)) ||
 				      (pClient->Collision()->GetMoveRestrictions(RenderPos + vec2(0, 18), 0.f) & CANTMOVE_DOWN);
 		const int Horizon = CClassicPlanner::HookHorizon(pClient->m_PredictedChar.m_Vel, pTune->m_Gravity, pTune->m_GroundControlAccel, pTune->m_AirControlAccel, Grounded);
-		return CClassicPlanner::Legit(*Simulation, Input, PhysicalDirection, Horizon, Settings, [] { return CKrxMiscPreTas::ReferenceRand(); }, &m_Diagnostic).value_or(Input);
+		return CClassicPlanner::Legit(*Simulation, Input, PhysicalDirection, Horizon, Settings, [] { return CKrxMiscPreTas::ReferenceRand(); }, g_Config.m_AvoidDebug ? &m_Diagnostic : nullptr).value_or(Input);
 	}
 }

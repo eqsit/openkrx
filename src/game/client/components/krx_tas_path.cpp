@@ -30,6 +30,10 @@ namespace OpenKrx
 			m_PathFuture.get();
 		m_pPathCancel.reset();
 		m_PathDirty = true;
+		ResetFollowPath();
+		if(m_FollowFuture.valid())
+			m_FollowFuture.get();
+		m_pFollowCancel.reset();
 	}
 	namespace
 	{
@@ -39,31 +43,80 @@ namespace OpenKrx
 		}
 	}
 
-	void CKrxTas::SetGoal(vec2 Goal)
+	void CKrxTas::ResetFollowPath()
 	{
-		m_Goal = TileCenter(Goal);
-		TileEditor::ClearKind(m_vTunnels, TileEditor::FINISH);
-		TileEditor::Paint(m_vTunnels, m_FlowField.Width(), m_FlowField.Height(), (int)(Goal.x / 32.0f), (int)(Goal.y / 32.0f), TileEditor::FINISH);
-		m_PathDirty = true;
+		if(m_pFollowCancel)
+			m_pFollowCancel->store(true);
+		m_FollowGoal.reset();
+		m_FollowField = {};
 	}
 
-	bool CKrxTas::PathTileBlocked(int X, int Y, const std::vector<unsigned char> &vLight) const
+	const CFlowField *CKrxTas::FollowPlayerField(vec2 Goal)
 	{
-		if(X < 0 || Y < 0 || X >= m_FlowField.Width() || Y >= m_FlowField.Height())
-			return true;
-		const int Index = Collision()->GetPureMapIndex(vec2(X * 32.0f, Y * 32.0f));
+		if(m_FollowGoal != Goal)
+		{
+			ResetFollowPath();
+			m_FollowGoal = Goal;
+		}
+		if(m_FollowFuture.valid())
+		{
+			if(m_FollowFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+				return nullptr;
+			auto Completed = m_FollowFuture.get();
+			if(!m_pFollowCancel->load())
+			{
+				m_FollowField = std::move(Completed);
+				m_pFollowCancel.reset();
+				return m_FollowField.Ready() ? &m_FollowField : nullptr;
+			}
+			m_pFollowCancel.reset();
+		}
+		if(m_FollowField.Width() != 0)
+			return m_FollowField.Ready() ? &m_FollowField : nullptr;
+		const int Width = m_FlowField.Width(), Height = m_FlowField.Height();
+		if(Width <= 0 || Height <= 0)
+			return nullptr;
+		std::vector<unsigned char> vBlocked, vFinishes;
+		PathTiles(vBlocked, vFinishes);
+		m_pFollowCancel = std::make_shared<std::atomic<bool>>(false);
+		m_FollowFuture = std::async(std::launch::async, [Width, Height, Goal, vBlocked = std::move(vBlocked), vFinishes = std::move(vFinishes), Cancel = m_pFollowCancel] {
+			CFlowField Field;
+			Field.Resize(Width, Height);
+			Field.BuildGoals({Goal}, vBlocked, vFinishes, Cancel.get());
+			return Field;
+		});
+		return nullptr;
+	}
+
+	bool CKrxTas::PathTileBlocked(int Index, unsigned char EditorTile) const
+	{
 		const int Tile = Collision()->GetTileIndex(Index), Front = Collision()->GetFrontTileIndex(Index);
-		(void)vLight;
 		const bool Tele = Collision()->IsTeleport(Index) || Collision()->IsEvilTeleport(Index) ||
 			Collision()->IsCheckTeleport(Index) || Collision()->IsCheckEvilTeleport(Index);
 		// 3410e0: a tele-in explicitly selected as a finish is traversable.
-		if(Tele && (m_vTunnels[(size_t)Y * m_FlowField.Width() + X] & TileEditor::FINISH))
+		if(Tele && (EditorTile & TileEditor::FINISH))
 			return false;
 		// New KRX's light-tile branch calls both getters but does not consume
 		// their results before returning blocked. Preserve the observed result.
 		const bool Freeze = Tile == TILE_FREEZE || Front == TILE_FREEZE;
 		const auto Blocked = [](int T) { return T == TILE_SOLID || T == TILE_NOHOOK || T == TILE_DEATH || T == TILE_DFREEZE; };
-		return Freeze || Blocked(Tile) || Blocked(Front) || Tele || (m_vTunnels[(size_t)Y * m_FlowField.Width() + X] & TileEditor::TUNNEL);
+		return Freeze || Blocked(Tile) || Blocked(Front) || Tele || (EditorTile & TileEditor::TUNNEL);
+	}
+
+	void CKrxTas::PathTiles(std::vector<unsigned char> &vBlocked, std::vector<unsigned char> &vFinishes) const
+	{
+		const int Width = m_FlowField.Width(), Height = m_FlowField.Height();
+		vBlocked.resize((size_t)Width * Height);
+		vFinishes.resize(vBlocked.size());
+		for(int Y = 0; Y < Height; ++Y)
+			for(int X = 0; X < Width; ++X)
+			{
+				const size_t Cell = (size_t)Y * Width + X;
+				const int Index = Collision()->GetPureMapIndex(vec2(X * 32.0f, Y * 32.0f));
+				vBlocked[Cell] = PathTileBlocked(Index, m_vTunnels[Cell]);
+				// The Gaussian pass skips raw game-layer finish tiles.
+				vFinishes[Cell] = Collision()->GetTileIndex(Index) == TILE_FINISH;
+			}
 	}
 
 	void CKrxTas::UpdatePathFinding()
@@ -173,15 +226,8 @@ namespace OpenKrx
 		if(vGoals.empty())
 			return;
 		m_Goal = vGoals.front();
-		const std::vector<unsigned char> vLight; // New predicate does not consume a light mask.
-		std::vector<unsigned char> vBlocked((size_t)Width * Height), vFinishes(vBlocked.size());
-		for(int Y = 0; Y < Height; ++Y)
-			for(int X = 0; X < Width; ++X)
-			{
-				vBlocked[(size_t)Y * Width + X] = PathTileBlocked(X, Y, vLight);
-				// 341500 skips raw game-layer finish tiles in the Gaussian pass.
-				vFinishes[(size_t)Y * Width + X] = Collision()->GetTileIndex(Collision()->GetPureMapIndex(vec2(X * 32.0f, Y * 32.0f))) == TILE_FINISH;
-			}
+		std::vector<unsigned char> vBlocked, vFinishes;
+		PathTiles(vBlocked, vFinishes);
 		CFlowField Field;
 		Field.Resize(Width, Height);
 		std::vector<vec2> vMapFinishes;

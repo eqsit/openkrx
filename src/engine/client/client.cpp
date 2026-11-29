@@ -5239,6 +5239,23 @@ int main(int argc, const char **argv)
 	// execute config file
 	if(pStorage->FileExists(CONFIG_FILE, IStorage::TYPE_ALL))
 	{
+		struct CAvoidDefault
+		{
+			int &m_Value;
+			int m_Original, m_Previous;
+		};
+		const CAvoidDefault aAvoidDefaults[] = {
+			{g_Config.m_AvoidAgentType, g_Config.m_AvoidAgentType, 2},
+			{g_Config.m_AvoidAfkProtection, g_Config.m_AvoidAfkProtection, 1},
+			{g_Config.m_AvoidBlatantUnfreezeTicks, g_Config.m_AvoidBlatantUnfreezeTicks, 5},
+			{g_Config.m_AvoidBlatantAimbot, g_Config.m_AvoidBlatantAimbot, 1},
+			{g_Config.m_AvoidBlatantFov, g_Config.m_AvoidBlatantFov, 360},
+			{g_Config.m_AvoidDrawAimbot, g_Config.m_AvoidDrawAimbot, 1},
+		};
+		// Saved configurations omit settings equal to their old factory values.
+		// Detect those omissions during load and preserve the existing profile.
+		for(const auto &Setting : aAvoidDefaults)
+			Setting.m_Value = -1;
 		pConsole->SetUnknownCommandCallback(SaveUnknownCommandCallback, pClient);
 		if(!pConsole->ExecuteFile(CONFIG_FILE, IConsole::CLIENT_ID_UNSPECIFIED))
 		{
@@ -5249,7 +5266,12 @@ int main(int argc, const char **argv)
 			return -1;
 		}
 		pConsole->SetUnknownCommandCallback(IConsole::EmptyUnknownCommandCallback, nullptr);
+		for(const auto &Setting : aAvoidDefaults)
+			if(Setting.m_Value == -1)
+				Setting.m_Value = g_Config.m_KrxAvoidDefaultsVersion ? Setting.m_Original : Setting.m_Previous;
 	}
+
+	g_Config.m_KrxAvoidDefaultsVersion = 1;
 
 	// execute autoexec file
 	if(pStorage->FileExists(AUTOEXEC_CLIENT_FILE, IStorage::TYPE_ALL))

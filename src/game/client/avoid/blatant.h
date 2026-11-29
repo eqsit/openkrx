@@ -115,6 +115,7 @@ namespace OpenKrx
 	public:
 		explicit CBlatantPlanner(CBlatantSettings Settings = {}) : m_Settings(Settings) {}
 		void SetSettings(const CBlatantSettings &Settings) { m_Settings = Settings; }
+		bool ReleaseAutoDrag(CNetObj_PlayerInput &Input);
 		const CBlatantSettings &Settings() const { return m_Settings; }
 		void Reset();
 		// Fire is a live edge counter, not a replayable movement command. Keep

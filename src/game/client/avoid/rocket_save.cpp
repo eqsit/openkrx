@@ -29,6 +29,63 @@ namespace OpenKrx
 			       str_find_nocase(pGameClient->Client()->ServerInfo().m_aGameType, "fng") != nullptr;
 		}
 
+		void PrepareRocketWorld(CGameClient *pGameClient, CGameWorld &World)
+		{
+			World.CopyWorldIsolated(&pGameClient->KrxPredictedWorld());
+			World.m_WorldConfig.m_IsFNG = IsKrxFng(pGameClient);
+			World.m_WorldConfig.m_PredictTiles = true;
+			World.m_WorldConfig.m_PredictFreeze = 1;
+			World.m_WorldConfig.m_PredictWeapons = true;
+			World.m_WorldConfig.m_PredictDDRace = true;
+			World.m_WorldConfig.m_KrxPrediction = true;
+			World.m_WorldConfig.m_KrxAvoidDeath = g_Config.m_AvoidFreeze && g_Config.m_AvoidAgentType == 2 && g_Config.m_AvoidBlatantDeath;
+			World.m_WorldConfig.m_KrxAvoidTeles = g_Config.m_AvoidFreeze && g_Config.m_AvoidAgentType == 2 && g_Config.m_AvoidBlatantTeles;
+			World.m_WorldConfig.m_KrxExplosionStrengthValid = true;
+			World.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[g_Config.m_ClDummy].m_ExplosionStrength;
+		}
+
+		bool ObservedGrenade(CGameClient *pGameClient, int ClientId, int AttackTick)
+		{
+			auto &World = pGameClient->KrxGameWorld();
+			if(pGameClient->m_Tas.Active())
+			{
+				for(auto *pEntity = World.FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pEntity; pEntity = pEntity->TypeNext())
+				{
+					const auto *pProjectile = static_cast<const CProjectile *>(pEntity);
+					if(pProjectile->GetOwner() == ClientId && pProjectile->GetStartTick() == AttackTick && pProjectile->GetData().m_Type == WEAPON_GRENADE)
+						return true;
+				}
+				return false;
+			}
+			for(const auto &Entity : pGameClient->SnapEntities())
+			{
+				const int Type = Entity.m_Item.m_Type;
+				if(Type != NETOBJTYPE_PROJECTILE && Type != NETOBJTYPE_DDRACEPROJECTILE && Type != NETOBJTYPE_DDNETPROJECTILE)
+					continue;
+				const auto Data = ExtractProjectileInfo(Type, Entity.m_Item.m_pData, &World, Entity.m_pDataEx);
+				if(Data.m_Type == WEAPON_GRENADE && Data.m_Owner == ClientId && Data.m_StartTick == AttackTick)
+					return true;
+			}
+			return false;
+		}
+
+		bool InAttackCooldown(const CGameWorld &World, const CCharacter &Character, int AttackTick, bool ConfirmedGrenade)
+		{
+			if(AttackTick <= 0)
+				return false;
+			const auto &Tuning = *World.GetTuning(Character.GetOverriddenTuneZone());
+			float Delay = Tuning.GetWeaponFireDelayMilliseconds(WEAPON_GRENADE);
+			if(!ConfirmedGrenade)
+			{
+				// The snapshot has one attack tick for all weapons. The current
+				// weapon may have changed after that attack.
+				Delay = std::max(Delay, (float)Tuning.m_HammerHitFireDelay);
+				for(int Weapon = WEAPON_HAMMER; Weapon < WEAPON_NINJA; ++Weapon)
+					Delay = std::max(Delay, Tuning.GetWeaponFireDelayMilliseconds(Weapon));
+			}
+			return World.GameTick() - AttackTick < (int)(Delay * World.GameTickSpeed() / 1000.0f);
+		}
+
 		// Translate the reference's 44-byte scored-input sort (2b9390/2b8e20).
 		// GCC's std::sort permutes equal lifetimes differently, changing shot angles.
 		// The scan has at most 65 entries; the reference's median-of-nine partition
@@ -164,17 +221,15 @@ namespace OpenKrx
 
 		// 0x1402b6760 probes CheckTicks+1 steps and uses a different absent-character
 		// sentinel (-1) from Blatant's constant-life helper (-5).
-		int Life(const CGameWorld &Source, int ClientId, const CNetObj_PlayerInput &Input, int CheckTicks)
+		int Life(CGameWorld &World, int ClientId, const CNetObj_PlayerInput &Input, int CheckTicks)
 		{
-			CGameWorld Copy;
-			Copy.CopyWorldIsolated(&Source);
-			Copy.m_WorldConfig.m_KrxPrediction = true;
-			if(!Copy.GetCharacterById(ClientId))
+			World.m_WorldConfig.m_KrxPrediction = true;
+			if(!World.GetCharacterById(ClientId))
 				return -1;
 			for(int Step = 0; Step <= CheckTicks; ++Step)
 			{
-				Tick(Copy, ClientId, Input);
-				if(Frozen(Copy.GetCharacterById(ClientId)))
+				Tick(World, ClientId, Input);
+				if(Frozen(World.GetCharacterById(ClientId)))
 					return Step;
 			}
 			return 9999;
@@ -217,7 +272,9 @@ namespace OpenKrx
 
 			int ShotLife(const CNetObj_PlayerInput &ShotInput) const override
 			{
-				return Life(m_Source, m_ClientId, ShotInput, 21);
+				CGameWorld Shot;
+				Shot.CopyWorldIsolated(&m_Source);
+				return Life(Shot, m_ClientId, ShotInput, 21);
 			}
 
 			int NoShotLife(const CNetObj_PlayerInput &Input) const override
@@ -264,7 +321,8 @@ namespace OpenKrx
 			ClientId = pGameClient->m_aLocalIds[g_Config.m_ClDummy];
 		if(ClientId < 0 || ClientId >= MAX_CLIENTS)
 			return false;
-		const auto *pCharacter = pGameClient->KrxGameWorld().GetCharacterById(ClientId);
+		auto &Authoritative = pGameClient->KrxGameWorld();
+		const auto *pCharacter = Authoritative.GetCharacterById(ClientId);
 		if(!pCharacter)
 			return false;
 		// 2b43a0 reads game type; 2b4310 reads the adjacent server *name*.
@@ -426,19 +484,31 @@ namespace OpenKrx
 
 	CNetObj_PlayerInput CRocketSave::AdjustInput(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, bool ManualJump)
 	{
-		const auto *pCharacter = pGameClient->KrxGameWorld().GetCharacterById(ClientId);
+		auto &Authoritative = pGameClient->KrxGameWorld();
+		const auto *pCharacter = Authoritative.GetCharacterById(ClientId);
 		const bool Valid = g_Config.m_RocketRestoreWeapon && g_Config.m_KrxGrenadeSaver && pCharacter &&
 				   pGameClient->Client()->State() == IClient::STATE_ONLINE &&
 				   !pGameClient->m_Snap.m_SpecInfo.m_Active && pGameClient->m_Snap.m_pLocalCharacter;
 		if(!Valid || m_RestoreClientId != ClientId || m_RestoreSlot != g_Config.m_ClDummy)
 			CancelWeaponRestore();
+		int AttackTick = -1;
 		if(Valid)
 		{
+			if(m_WeaponRestore.Weapon() >= 0 && !pCharacter->Core()->m_aWeapons[m_WeaponRestore.Weapon()].m_Got)
+				CancelWeaponRestore();
+			AttackTick = pGameClient->m_Tas.Active() ? pCharacter->GetAttackTick() : pGameClient->m_Snap.m_pLocalCharacter->m_AttackTick;
+			const bool Confirmed = m_WeaponRestore.AwaitsAttack(AttackTick) && ObservedGrenade(pGameClient, ClientId, AttackTick);
+			if(Confirmed)
+			{
+				m_ConfirmedGrenadeTick = AttackTick;
+				if(g_Config.m_AvoidDebug)
+					dbg_msg("rocket-save", "confirmed grenade cid=%d attack_tick=%d", ClientId, AttackTick);
+			}
+			m_WeaponRestore.ObserveKrx(pCharacter->GetActiveWeapon(), Confirmed);
+			if(m_WeaponRestore.Weapon() < 0)
+				CancelWeaponRestore();
 			m_RestoreClientId = ClientId;
 			m_RestoreSlot = g_Config.m_ClDummy;
-			if(m_WeaponRestore.Weapon() >= 0 && !pCharacter->Core()->m_aWeapons[m_WeaponRestore.Weapon()].m_Got)
-				m_WeaponRestore.Reset();
-			m_WeaponRestore.Observe(pCharacter->GetActiveWeapon(), pCharacter->GetAttackTick(), true);
 		}
 		bool DefensiveIntent = m_ReleaseModulo != 0;
 		const auto Output = AdjustInputCore(pGameClient, Input, ClientId, ManualJump, DefensiveIntent);
@@ -457,29 +527,26 @@ namespace OpenKrx
 			}
 			const bool Issued = Output.m_Fire != Input.m_Fire && (Output.m_Fire & 1) &&
 					    OwnsPendingFire(Output.m_Fire, ClientId, g_Config.m_ClDummy);
-			if(Issued)
-				m_WeaponRestore.OnIssued(pCharacter->GetAttackTick());
+			if(Issued && m_WeaponRestore.Weapon() >= 0)
+			{
+			m_WeaponRestore.OnKrxIssued(AttackTick);
+				m_ShotInputTick = pGameClient->m_Tas.Active() ? Authoritative.GameTick() + 1 : pGameClient->Client()->PredGameTick(g_Config.m_ClDummy);
+			}
 			const auto *pPredicted = pGameClient->KrxPredictedWorld().GetCharacterById(ClientId);
 			const int LastFire = pGameClient->m_Controls.m_aLastData[g_Config.m_ClDummy].m_Fire;
 			bool Safe = false;
 			if(m_WeaponRestore.Weapon() >= 0 && pPredicted &&
 				CRocketWeaponRestore::CanKrxReturn(DefensiveIntent || Issued || m_ReleaseModulo != 0,
 					pCharacter->DiagnosticReloadTimer() != 0 || pPredicted->DiagnosticReloadTimer() != 0,
-					Output.m_Fire, LastFire) && !IsKrxCharacterFrozen(pGameClient, ClientId))
+					Output.m_Fire, LastFire) && Authoritative.GameTick() >= m_ShotInputTick &&
+				!InAttackCooldown(Authoritative, *pCharacter, AttackTick, m_ConfirmedGrenadeTick == AttackTick) &&
+				!pCharacter->Core()->m_aWeapons[WEAPON_NINJA].m_Got && !IsKrxCharacterFrozen(pGameClient, ClientId))
 			{
 				CGameWorld Snapshot;
-				Snapshot.CopyWorldIsolated(&pGameClient->KrxPredictedWorld());
-				Snapshot.m_WorldConfig.m_IsFNG = IsKrxFng(pGameClient);
-				Snapshot.m_WorldConfig.m_PredictTiles = true;
-				Snapshot.m_WorldConfig.m_PredictFreeze = 1;
-				Snapshot.m_WorldConfig.m_PredictWeapons = true;
-				Snapshot.m_WorldConfig.m_PredictDDRace = true;
-				Snapshot.m_WorldConfig.m_KrxPrediction = true;
-				Snapshot.m_WorldConfig.m_KrxAvoidDeath = g_Config.m_AvoidFreeze && g_Config.m_AvoidAgentType == 2 && g_Config.m_AvoidBlatantDeath;
-				Snapshot.m_WorldConfig.m_KrxAvoidTeles = g_Config.m_AvoidFreeze && g_Config.m_AvoidAgentType == 2 && g_Config.m_AvoidBlatantTeles;
-				Snapshot.m_WorldConfig.m_KrxExplosionStrengthValid = true;
-				Snapshot.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[g_Config.m_ClDummy].m_ExplosionStrength;
-				Safe = SafeWithoutShot(Snapshot, ClientId, Output, ManualJump && g_Config.m_RocketPreserveJump);
+				PrepareRocketWorld(pGameClient, Snapshot);
+				auto ReturnInput = Output;
+				ReturnInput.m_WantedWeapon = m_WeaponRestore.Weapon() + 1;
+				Safe = SafeWithoutShot(Snapshot, ClientId, ReturnInput, ManualJump && g_Config.m_RocketPreserveJump);
 				if(Safe && m_WeaponRestore.NeedsSafeExit())
 				{
 					m_WeaponRestore.OnSafeWithoutShot();
@@ -511,12 +578,14 @@ namespace OpenKrx
 		// if the feature has since been disabled.
 		if(m_ReleaseModulo != 0)
 		{
-			if(!ShouldReleaseFire(pGameClient->KrxGameWorld().GameTick(), m_ReleaseModulo, Input.m_Fire))
+			if(!OwnsPendingFire(Input.m_Fire, ClientId, g_Config.m_ClDummy))
+				ClearPulse();
+			else if(!ShouldReleaseFire(pGameClient->KrxGameWorld().GameTick(), m_ReleaseModulo, Input.m_Fire))
 				CanFire = false;
 			else
 			{
-				++Input.m_Fire;
-				m_ReleaseModulo = 0;
+				Input.m_Fire = (Input.m_Fire + 1) & INPUT_STATE_MASK;
+				ClearPulse();
 			}
 		}
 		if(!g_Config.m_KrxGrenadeSaver || ClientId < 0 || pGameClient->Client()->State() != IClient::STATE_ONLINE ||
@@ -532,18 +601,7 @@ namespace OpenKrx
 		if(!Source.GetCharacterById(ClientId))
 			return Input;
 		CGameWorld Snapshot;
-		Snapshot.CopyWorldIsolated(&Source);
-		// Recovered stores to world+0x4ea/0x4ec/0x4f0/0x4f4/0x4f5.
-		Snapshot.m_WorldConfig.m_IsFNG = IsKrxFng(pGameClient);
-		Snapshot.m_WorldConfig.m_PredictTiles = true;
-		Snapshot.m_WorldConfig.m_PredictFreeze = 1;
-		Snapshot.m_WorldConfig.m_PredictWeapons = true;
-		Snapshot.m_WorldConfig.m_PredictDDRace = true;
-		Snapshot.m_WorldConfig.m_KrxPrediction = true;
-		Snapshot.m_WorldConfig.m_KrxAvoidDeath = g_Config.m_AvoidFreeze && g_Config.m_AvoidAgentType == 2 && g_Config.m_AvoidBlatantDeath;
-		Snapshot.m_WorldConfig.m_KrxAvoidTeles = g_Config.m_AvoidFreeze && g_Config.m_AvoidAgentType == 2 && g_Config.m_AvoidBlatantTeles;
-		Snapshot.m_WorldConfig.m_KrxExplosionStrengthValid = true;
-		Snapshot.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[g_Config.m_ClDummy].m_ExplosionStrength;
+		PrepareRocketWorld(pGameClient, Snapshot);
 		const auto Start = std::chrono::steady_clock::now();
 		auto Decision = SearchWorld(Snapshot, ClientId, Input, pGameClient->m_Controls.GetMaxMouseDistance(), ManualJump, CanFire);
 		DefensiveIntent |= Decision.m_Triggered || Decision.m_Fired || Decision.m_KeptManualJump ||
@@ -566,7 +624,6 @@ namespace OpenKrx
 			m_GeneratedFire = Decision.m_Input.m_Fire;
 			m_GeneratedClientId = ClientId;
 			m_GeneratedSlot = g_Config.m_ClDummy;
-			m_AttackTickOnIssue = Source.GetCharacterById(ClientId)->GetAttackTick();
 			std::random_device Seed;
 			std::mt19937 Generator(Seed());
 			m_ReleaseModulo = std::uniform_int_distribution<int>(1, 5)(Generator);

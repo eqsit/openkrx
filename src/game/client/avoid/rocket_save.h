@@ -62,6 +62,13 @@ namespace OpenKrx
 			m_AwaitingShot = true;
 			m_Returning = false;
 		}
+		void OnKrxIssued(int AttackTick)
+		{
+			// A later pulse can be armed before the first grenade appears in a
+			// snapshot. Keep the earliest unresolved attack baseline.
+			if(!m_AwaitingShot && !m_Returning)
+				OnIssued(AttackTick);
+		}
 		void CancelUnfired() { m_AwaitingShot = false; }
 		bool NeedsSafeExit() const { return m_Weapon >= 0 && !m_Returning; }
 		void OnSafeWithoutShot()
@@ -69,15 +76,15 @@ namespace OpenKrx
 			m_AwaitingShot = false;
 			m_Returning = m_Weapon >= 0;
 		}
-		void Observe(int ActiveWeapon, int AttackTick, bool TrackOtherWeaponAttacks = false)
+		void Observe(int ActiveWeapon, int AttackTick)
 		{
-			if(m_AwaitingShot && ActiveWeapon == WEAPON_GRENADE && AttackTick > m_AttackBefore)
-			{
-				m_AwaitingShot = false;
-				m_Returning = true;
-			}
-			else if(m_AwaitingShot && TrackOtherWeaponAttacks && AttackTick > m_AttackBefore)
-				m_AttackBefore = AttackTick;
+			ObserveKrx(ActiveWeapon, ActiveWeapon == WEAPON_GRENADE && AwaitsAttack(AttackTick));
+		}
+		bool AwaitsAttack(int AttackTick) const { return m_AwaitingShot && AttackTick > m_AttackBefore; }
+		void ObserveKrx(int ActiveWeapon, bool ConfirmedGrenade)
+		{
+			if(m_AwaitingShot && ConfirmedGrenade)
+				OnSafeWithoutShot();
 			else if(m_Returning && ActiveWeapon == m_Weapon)
 				Reset();
 		}
@@ -100,11 +107,17 @@ namespace OpenKrx
 		CRocketWeaponRestore m_WeaponRestore;
 		int m_RestoreClientId = -1;
 		int m_RestoreSlot = -1;
+		int m_ShotInputTick = -1;
+		int m_ConfirmedGrenadeTick = -1;
 		int m_ReleaseModulo = 0;
 		int m_GeneratedFire = -1;
 		int m_GeneratedClientId = -1;
 		int m_GeneratedSlot = -1;
-		int m_AttackTickOnIssue = -1;
+		void ClearPulse()
+		{
+			m_ReleaseModulo = 0;
+			m_GeneratedFire = m_GeneratedClientId = m_GeneratedSlot = -1;
+		}
 		static CRocketSaveDecision SearchShots(const IRocketSaveProbe &Probe, CNetObj_PlayerInput Input, float MouseRadius, int BaselineLife);
 		CNetObj_PlayerInput AdjustInputCore(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, bool ManualJump, bool &DefensiveIntent);
 
@@ -112,13 +125,13 @@ namespace OpenKrx
 		void OnReset()
 		{
 			CancelWeaponRestore();
-			m_ReleaseModulo = 0;
-			m_GeneratedFire = m_GeneratedClientId = m_GeneratedSlot = m_AttackTickOnIssue = -1;
+			ClearPulse();
 		}
 		void CancelWeaponRestore()
 		{
 			m_WeaponRestore.Reset();
 			m_RestoreClientId = m_RestoreSlot = -1;
+			m_ShotInputTick = m_ConfirmedGrenadeTick = -1;
 		}
 		bool OwnsPendingFire(int Fire, int ClientId, int Slot) const
 		{

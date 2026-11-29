@@ -151,10 +151,13 @@ namespace OpenKrx
 			return Input;
 		}
 		const CBlatantSettings Settings = SettingsFromConfig();
-		auto pSimulation = CreateSimulation(pGameClient, ClientId, Settings.m_PlayerPrediction);
 		// KRX b4450 gates on the authoritative world, while cd0c0 searches the
 		// predicted world. A predicted freeze must not clear NSIF/skip unfreeze.
 		const bool AuthoritativeFrozen = IsKrxCharacterFrozen(pGameClient, ClientId);
+		m_Planner.SetSettings(Settings);
+		if(!AuthoritativeFrozen)
+			m_Planner.ReleaseAutoDrag(Input);
+		auto pSimulation = CreateSimulation(pGameClient, ClientId, Settings.m_PlayerPrediction);
 		if(!pSimulation->Valid() || AuthoritativeFrozen)
 		{
 			if(g_Config.m_AvoidDebug && pSimulation->Valid() && (m_DebugCounter++ % 20) == 0)
@@ -166,7 +169,6 @@ namespace OpenKrx
 			m_OwnsHook = false;
 			return Input;
 		}
-		m_Planner.SetSettings(Settings);
 		m_Planner.SetTracing(g_Config.m_AvoidDebug != 0);
 		m_Diagnostic.m_pGate = "evaluated";
 		const bool WasFrozen = pSimulation->Frozen();

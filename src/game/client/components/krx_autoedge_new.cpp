@@ -88,8 +88,11 @@ void CKrxAutoEdgeNew::OnReset()
 	m_Locked = false;
 	m_LockedEdge = {};
 	m_GroundedTicks = 0;
-	// The original main gate clears only this lock/record/counter. Its
-	// vectors and function-static cached input survive reconnect/disable.
+	m_vEdges.clear();
+	m_qPlan.clear();
+	m_ReuseTicks = 0;
+	m_CachedInput = {};
+	m_HaveCachedInput = false;
 }
 
 void CKrxAutoEdgeNew::AutoEdge(CNetObj_PlayerInput &Input)
