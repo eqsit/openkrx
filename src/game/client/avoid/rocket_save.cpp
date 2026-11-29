@@ -438,9 +438,10 @@ namespace OpenKrx
 			m_RestoreSlot = g_Config.m_ClDummy;
 			if(m_WeaponRestore.Weapon() >= 0 && !pCharacter->Core()->m_aWeapons[m_WeaponRestore.Weapon()].m_Got)
 				m_WeaponRestore.Reset();
-			m_WeaponRestore.Observe(pCharacter->GetActiveWeapon(), pCharacter->GetAttackTick());
+			m_WeaponRestore.Observe(pCharacter->GetActiveWeapon(), pCharacter->GetAttackTick(), true);
 		}
-		const auto Output = AdjustInputCore(pGameClient, Input, ClientId, ManualJump);
+		bool DefensiveIntent = m_ReleaseModulo != 0;
+		const auto Output = AdjustInputCore(pGameClient, Input, ClientId, ManualJump, DefensiveIntent);
 		auto Restored = Output;
 		if(Valid)
 		{
@@ -458,8 +459,13 @@ namespace OpenKrx
 					    OwnsPendingFire(Output.m_Fire, ClientId, g_Config.m_ClDummy);
 			if(Issued)
 				m_WeaponRestore.OnIssued(pCharacter->GetAttackTick());
-			if(!Issued && m_ReleaseModulo == 0 && !(Output.m_Fire & 1) && m_WeaponRestore.NeedsSafeExit() &&
-				!IsKrxCharacterFrozen(pGameClient, ClientId) && pGameClient->KrxPredictedWorld().GetCharacterById(ClientId))
+			const auto *pPredicted = pGameClient->KrxPredictedWorld().GetCharacterById(ClientId);
+			const int LastFire = pGameClient->m_Controls.m_aLastData[g_Config.m_ClDummy].m_Fire;
+			bool Safe = false;
+			if(m_WeaponRestore.Weapon() >= 0 && pPredicted &&
+				CRocketWeaponRestore::CanKrxReturn(DefensiveIntent || Issued || m_ReleaseModulo != 0,
+					pCharacter->DiagnosticReloadTimer() != 0 || pPredicted->DiagnosticReloadTimer() != 0,
+					Output.m_Fire, LastFire) && !IsKrxCharacterFrozen(pGameClient, ClientId))
 			{
 				CGameWorld Snapshot;
 				Snapshot.CopyWorldIsolated(&pGameClient->KrxPredictedWorld());
@@ -473,19 +479,19 @@ namespace OpenKrx
 				Snapshot.m_WorldConfig.m_KrxAvoidTeles = g_Config.m_AvoidFreeze && g_Config.m_AvoidAgentType == 2 && g_Config.m_AvoidBlatantTeles;
 				Snapshot.m_WorldConfig.m_KrxExplosionStrengthValid = true;
 				Snapshot.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[g_Config.m_ClDummy].m_ExplosionStrength;
-				if(SafeWithoutShot(Snapshot, ClientId, Output, ManualJump && g_Config.m_RocketPreserveJump))
+				Safe = SafeWithoutShot(Snapshot, ClientId, Output, ManualJump && g_Config.m_RocketPreserveJump);
+				if(Safe && m_WeaponRestore.NeedsSafeExit())
 				{
 					m_WeaponRestore.OnSafeWithoutShot();
 					if(g_Config.m_AvoidDebug)
 						dbg_msg("rocket-save", "restore after safe cancellation cid=%d attack_tick=%d", ClientId, pCharacter->GetAttackTick());
 				}
 			}
-			const int Wanted = m_WeaponRestore.WantedWeapon(Issued, m_ReleaseModulo != 0);
+			const int Wanted = m_WeaponRestore.KrxWantedWeapon(Safe);
 			if(Wanted)
 			{
-				// DoWeaponSwitch queues this through the actual reload timer. Keep
-				// requesting it until the authoritative weapon acknowledges the switch,
-				// even if Search still emits WantedWeapon=4 while reloading.
+				// A queued return can beat a later reselect of the already-active
+				// grenade. Only ask to return on a safe, idle input.
 				Restored.m_WantedWeapon = Wanted;
 				if(g_Config.m_AvoidDebug && Input.m_WantedWeapon != Wanted)
 					dbg_msg("rocket-save", "restore weapon=%d cid=%d attack_tick=%d reload=%d", Wanted - 1,
@@ -495,7 +501,7 @@ namespace OpenKrx
 		return Restored;
 	}
 
-	CNetObj_PlayerInput CRocketSave::AdjustInputCore(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, bool ManualJump)
+	CNetObj_PlayerInput CRocketSave::AdjustInputCore(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, bool ManualJump, bool &DefensiveIntent)
 	{
 		const auto *pAuthoritative = pGameClient->KrxGameWorld().GetCharacterById(ClientId);
 		// Reference fire pulses; the requested manual-jump extension is applied below.
@@ -540,6 +546,8 @@ namespace OpenKrx
 		Snapshot.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[g_Config.m_ClDummy].m_ExplosionStrength;
 		const auto Start = std::chrono::steady_clock::now();
 		auto Decision = SearchWorld(Snapshot, ClientId, Input, pGameClient->m_Controls.GetMaxMouseDistance(), ManualJump, CanFire);
+		DefensiveIntent |= Decision.m_Triggered || Decision.m_Fired || Decision.m_KeptManualJump ||
+				   Decision.m_Input.m_WantedWeapon != Input.m_WantedWeapon;
 		const auto Micros = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - Start).count();
 		if(g_Config.m_AvoidDebug && (Decision.m_Triggered || Decision.m_KeptManualJump || ManualJump || Micros > 20000))
 		{

@@ -69,13 +69,15 @@ namespace OpenKrx
 			m_AwaitingShot = false;
 			m_Returning = m_Weapon >= 0;
 		}
-		void Observe(int ActiveWeapon, int AttackTick)
+		void Observe(int ActiveWeapon, int AttackTick, bool TrackOtherWeaponAttacks = false)
 		{
 			if(m_AwaitingShot && ActiveWeapon == WEAPON_GRENADE && AttackTick > m_AttackBefore)
 			{
 				m_AwaitingShot = false;
 				m_Returning = true;
 			}
+			else if(m_AwaitingShot && TrackOtherWeaponAttacks && AttackTick > m_AttackBefore)
+				m_AttackBefore = AttackTick;
 			else if(m_Returning && ActiveWeapon == m_Weapon)
 				Reset();
 		}
@@ -83,6 +85,13 @@ namespace OpenKrx
 		{
 			return m_Returning && !NewShot && !PendingRelease ? m_Weapon + 1 : 0;
 		}
+		// Unlike Null, KRX's generated Fire persists across input packets. Do not
+		// put a return in the server's weapon queue while defence or fire owns input.
+		static bool CanKrxReturn(bool DefensiveIntent, bool Reloading, int Fire, int LastFire)
+		{
+			return !DefensiveIntent && !Reloading && !(Fire & 1) && Fire == LastFire;
+		}
+		int KrxWantedWeapon(bool Safe) const { return Safe ? WantedWeapon(false, false) : 0; }
 		int Weapon() const { return m_Weapon; }
 	};
 
@@ -97,7 +106,7 @@ namespace OpenKrx
 		int m_GeneratedSlot = -1;
 		int m_AttackTickOnIssue = -1;
 		static CRocketSaveDecision SearchShots(const IRocketSaveProbe &Probe, CNetObj_PlayerInput Input, float MouseRadius, int BaselineLife);
-		CNetObj_PlayerInput AdjustInputCore(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, bool ManualJump);
+		CNetObj_PlayerInput AdjustInputCore(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, bool ManualJump, bool &DefensiveIntent);
 
 	public:
 		void OnReset()
