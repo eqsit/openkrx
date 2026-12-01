@@ -11,6 +11,7 @@ namespace OpenKrx
 {
 	// Recovered b4450 gate shared by Avoid and Rocket Save. This reads the
 	// authoritative world and the server's snapshot freeze convention.
+	bool IsKrxFng(CGameClient *pGameClient);
 	bool IsKrxCharacterFrozen(CGameClient *pGameClient, int ClientId);
 	// A delayed automatic press is not an immediately available rescue shot.
 	bool RocketShotReady(const CCharacter *pPredicted, const CCharacter *pAuthoritative);
@@ -149,7 +150,7 @@ namespace OpenKrx
 		static CRocketSaveDecision RequireReadyShot(CRocketSaveDecision Decision, const CNetObj_PlayerInput &Original, bool Ready);
 		static CRocketSaveDecision Search(const IRocketSaveProbe &Probe, CNetObj_PlayerInput Input, float MouseRadius);
 		static CRocketSaveDecision SearchWithManualJump(const IRocketSaveProbe &Probe, CNetObj_PlayerInput Input, float MouseRadius, bool ManualJump);
-		static CRocketSaveDecision SearchWorld(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input, float MouseRadius, bool ManualJump = false, bool CanFire = true);
+		static CRocketSaveDecision SearchWorld(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input, float MouseRadius, bool ManualJump = false, bool CanFire = true, int ReleaseModulo = 1, int ReleaseClock = 0);
 		static bool SafeWithoutShot(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input, bool ManualJump);
 		static bool FrozenGate(bool Fng, bool ServerNamedDDNet, int FreezeTime, bool DeepFrozen, bool IsInFreeze, int SnapshotWeapon)
 		{

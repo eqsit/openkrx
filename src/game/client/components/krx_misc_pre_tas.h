@@ -58,6 +58,7 @@ public:
 	void OnReset() override;
 	void OnShutdown() override;
 	void AfterComponentsUpdate();
+	bool PredictionBenchmarkRunning() const { return m_PredictionBenchmark.Running(); }
 	void OnRender() override;
 	void OnMessage(int MsgType, void *pRawMsg) override;
 	// Called inside the original input pipeline; this has no frame timer gate.

@@ -17,6 +17,7 @@ namespace OpenKrx
 		bool Start(const CGameWorld &Source, int ClientId, int Runs, int Threads, IEngine *pEngine = nullptr);
 		bool Poll(std::string &Result);
 		void Stop();
+		bool Running() const { return m_Worker.joinable(); }
 
 	private:
 		std::thread m_Worker;

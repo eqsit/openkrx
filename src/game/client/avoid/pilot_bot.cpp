@@ -378,6 +378,13 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 	int TargetId = Mode == 2 ? ClosestPilotTarget(pGameClient, ClientId) : -1;
 	if(TargetId >= 0 && !World.GetCharacterById(TargetId))
 		TargetId = -1;
+	if(m_ReuseTicks > 0 && !m_qPlan.empty())
+	{
+		m_CachedInput = m_qPlan.front();
+		m_qPlan.pop_front();
+		--m_ReuseTicks;
+		return m_CachedInput;
+	}
 	if(TargetId != m_FollowId)
 	{
 		m_FollowId = TargetId;
@@ -385,13 +392,6 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 		m_qPlan.clear();
 		m_PathTarget.reset();
 		pGameClient->m_Tas.ResetFollowPath();
-	}
-	if(m_ReuseTicks > 0 && !m_qPlan.empty())
-	{
-		m_CachedInput = m_qPlan.front();
-		m_qPlan.pop_front();
-		--m_ReuseTicks;
-		return m_CachedInput;
 	}
 	CMovementSequenceSearch::CContext Context;
 	Context.m_pWorld = &World;

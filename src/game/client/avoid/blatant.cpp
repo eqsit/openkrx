@@ -308,7 +308,7 @@ namespace OpenKrx
 				if(!vScored.empty())
 				{
 					// 0x1402b9390 sorts by the lifespan field, descending.
-					std::sort(vScored.begin(), vScored.end(), [](const CScored &A, const CScored &B) {
+					std::stable_sort(vScored.begin(), vScored.end(), [](const CScored &A, const CScored &B) {
 						return A.m_Life > B.m_Life;
 					});
 					Best = vScored.front();

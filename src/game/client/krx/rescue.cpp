@@ -440,6 +440,8 @@ namespace OpenKrx
 				if(Distance <= HookLength * 1.1f && Distance > 48.0f && HookState == HOOK_IDLE)
 				{
 					CAimbot Aimbot;
+					if(pGameClient)
+						Aimbot.SetJobEngine(pGameClient->KrxEngine());
 					CAimbotSettings Settings;
 					Settings.m_Enabled = Settings.m_AutoHook = true;
 					Settings.m_Hook = {true, 315, 1, true, false};

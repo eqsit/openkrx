@@ -88,7 +88,10 @@ namespace OpenKrx
 			return false;
 		auto Snapshot = std::make_shared<CSnapshot>(Source);
 		Runs = std::clamp(Runs, 1, 20);
-		Threads = std::clamp(Threads, 1, (pEngine ? pEngine->JobThreadCount() : (int)CWorkerPool::ThreadCount(std::thread::hardware_concurrency())));
+		if(pEngine && pEngine->JobThreadCount() <= 0)
+			pEngine = nullptr;
+		const int AvailableThreads = pEngine ? pEngine->JobThreadCount() : (int)CWorkerPool::ThreadCount(std::thread::hardware_concurrency());
+		Threads = std::clamp(Threads, 1, AvailableThreads);
 		m_Cancel = false;
 		m_Done = false;
 		m_Worker = std::thread([this, Snapshot, ClientId, Runs, Threads, pEngine] {

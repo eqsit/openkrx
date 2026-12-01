@@ -515,7 +515,19 @@ namespace OpenKrx
 		{
 			World.m_WorldConfig.m_KrxExplosionStrengthValid = true;
 			World.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[Slot].m_ExplosionStrength;
+			World.m_WorldConfig.m_IsFNG |= IsKrxFng(pGameClient);
 		}
+		auto RemoveOwnShots = [ClientId](CEntity *pEntity, auto Owner) {
+			while(pEntity)
+			{
+				CEntity *pNext = pEntity->TypeNext();
+				if(Owner(pEntity) == ClientId)
+					delete pEntity;
+				pEntity = pNext;
+			}
+		};
+		RemoveOwnShots(World.FindFirst(CGameWorld::ENTTYPE_PROJECTILE), [](const CEntity *pEntity) { return static_cast<const CProjectile *>(pEntity)->GetOwner(); });
+		RemoveOwnShots(World.FindFirst(CGameWorld::ENTTYPE_LASER), [](const CEntity *pEntity) { return static_cast<const CLaser *>(pEntity)->GetOwner(); });
 		auto *pLocal = World.GetCharacterById(ClientId);
 		m_vCachedTargets.clear();
 		m_HookTarget = m_WeaponTarget = -1;
@@ -540,6 +552,25 @@ namespace OpenKrx
 		}
 		m_CachedSettings = Settings;
 		const auto *pAuth = pGameClient ? pGameClient->KrxGameWorld().GetCharacterById(ClientId) : pLocal;
+		auto ApplyAim = [&](vec2 Aim, bool Silent) {
+			Decision.m_Input = WithAim(Decision.m_Input, Aim);
+			if(!Silent)
+			{
+				Decision.m_ChangeVisibleAim = true;
+				Decision.m_VisibleAim = Aim;
+				Mouse = Aim;
+			}
+		};
+		if(pGameClient && g_Config.m_KrxRecordReplay && m_HookAim != vec2(0, 0))
+		{
+			if(pLocal->Core()->HookedPlayer() >= 0)
+			{
+				m_HookAim = {};
+				m_HookAcquired = true;
+			}
+			else if(!m_HookAcquired)
+				ApplyAim(m_HookAim, Settings.m_Hook.m_Silent);
+		}
 		if(!Settings.m_Enabled || !(Input.m_PlayerFlags & PLAYERFLAG_PLAYING) || !pAuth ||
 			(pGameClient ? IsKrxCharacterFrozen(pGameClient, ClientId) || pGameClient->m_Snap.m_SpecInfo.m_Active : Frozen(pAuth)))
 			return Decision;
@@ -548,31 +579,24 @@ namespace OpenKrx
 		PruneTargets(World);
 		Decision.m_HookTarget = m_HookTarget;
 		Decision.m_WeaponTarget = m_WeaponTarget;
-		auto ApplyAim = [&](vec2 Aim, bool Silent) {
-			Decision.m_Input = WithAim(Decision.m_Input, Aim);
-			if(!Silent)
-			{
-				Decision.m_ChangeVisibleAim = true;
-				Decision.m_VisibleAim = Aim;
-			}
-		};
 		if(!Settings.m_AutoHook && m_AutoHookIssued)
 		{
 			Decision.m_Input.m_Hook = 0;
 			m_AutoHookIssued = false;
 		}
-		if(Settings.m_Hook.m_Enabled && (Decision.m_Input.m_Hook || Settings.m_AutoHook) && m_HookTarget >= 0)
+		if(Settings.m_Hook.m_Enabled && (pLocal->Core()->m_HookState == HOOK_IDLE || Settings.m_AutoHook) && m_HookTarget >= 0)
 		{
 			const auto Aim = HookAim(World, ClientId, m_HookTarget, Decision.m_Input, Mouse, Settings, Radius, pGameClient ? pGameClient->KrxEngine() : m_pJobEngine);
 			if(Aim && *Aim != vec2(0, 0))
 			{
 				m_HookAim = *Aim;
+				m_HookAcquired = false;
 				if(Decision.m_Input.m_Hook == 1)
 				{
 					if(!m_AutoHookIssued && !Settings.m_AutoHook)
 						ApplyAim(*Aim, Settings.m_Hook.m_Silent);
 				}
-				else
+				else if(Settings.m_AutoHook)
 				{
 					// 31fa10: only newly generated automatic presses wait for an
 					// even predicted tick. Manual presses and release timers proceed.
@@ -589,9 +613,11 @@ namespace OpenKrx
 		if(m_FireLength)
 		{
 			const int Tick = pGameClient ? pGameClient->KrxGameWorld().GameTick() : Source.GameTick();
-			if(Tick % m_FireLength == 0 && (Decision.m_Input.m_Fire & 1))
+			if(Decision.m_Input.m_Fire != m_FireCounter || !(Decision.m_Input.m_Fire & 1))
+				m_FireLength = 0;
+			else if(Tick % m_FireLength == 0)
 			{
-				++Decision.m_Input.m_Fire;
+				Decision.m_Input.m_Fire = (Decision.m_Input.m_Fire + 1) & INPUT_STATE_MASK;
 				m_FireLength = 0;
 			}
 			else
@@ -599,7 +625,8 @@ namespace OpenKrx
 		}
 		if(!(Decision.m_Input.m_Fire & 1) && !Settings.m_AutoShoot)
 			return Decision;
-		if(pAuth->DiagnosticReloadTimer() > 3 || m_WeaponTarget < 0 || RandomInt(1, 100) < 100 - Settings.m_ShotPercentage)
+		if(pAuth->DiagnosticReloadTimer() > 3 || m_WeaponTarget < 0 ||
+			(Settings.m_ShotPercentage < 100 && RandomInt(1, 100) > Settings.m_ShotPercentage))
 			return Decision;
 		const auto Aim = WeaponAim(World, ClientId, m_WeaponTarget, Decision.m_Input, Mouse, Settings, Radius, TeamPlay, pGameClient, pGameClient ? pGameClient->KrxEngine() : m_pJobEngine);
 		if(!Aim || *Aim == vec2(0, 0))
@@ -609,8 +636,8 @@ namespace OpenKrx
 			// 3202d0 applies this gate before changing aim or pressing Fire.
 			if(Settings.m_PerfectSilent && (Source.GameTick() & 1))
 				return Decision;
-			ApplyAim(QuantizedAim(*Aim, Radius), Settings.m_aWeapons[Weapon].m_Silent);
-			++Decision.m_Input.m_Fire;
+			ApplyAim(*Aim, Settings.m_aWeapons[Weapon].m_Silent);
+			Decision.m_Input.m_Fire = (Decision.m_Input.m_Fire + 1) & INPUT_STATE_MASK;
 			m_FireCounter = Decision.m_Input.m_Fire;
 			int Min = Fng ? 3 : 1, Max = Fng ? 14 : 5;
 			if(pGameClient && (str_find(pGameClient->Client()->ServerInfo().m_aName, "|*KoG*|") || str_find(pGameClient->Client()->ServerInfo().m_aGameType, "Gores")))
@@ -623,7 +650,8 @@ namespace OpenKrx
 				Min = Settings.m_MinShootLength;
 				Max = Settings.m_MaxShootLength;
 			}
-			m_FireLength = RandomInt(std::max(1, std::min(Min, Max)), std::max(1, std::max(Min, Max)));
+			Max = std::max(1, Max);
+			m_FireLength = RandomInt(std::clamp(Min, 1, Max), Max);
 		}
 		if(!Settings.m_AutoShoot)
 			ApplyAim(*Aim, Settings.m_aWeapons[Weapon].m_Silent);

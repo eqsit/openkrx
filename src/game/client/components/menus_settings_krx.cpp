@@ -368,7 +368,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 		{
 			static CButtonContainer s_PredictionBenchmark;
 			Body.HSplitTop(20, &Row, &Body);
-			if(DoButton_Menu(&s_PredictionBenchmark, Localize(g_Config.m_KrxPredBenchmark ? "Stop" : "Start"), 0, &Row))
+			if(DoButton_Menu(&s_PredictionBenchmark, Localize(GameClient()->m_KrxMiscPreTas.PredictionBenchmarkRunning() ? "Stop" : "Start"), 0, &Row))
 				g_Config.m_KrxPredBenchmark ^= 1;
 			LogSlider(g_Config.m_KrxPredBenchmarkRuns, "Runs", 1, 20);
 			LogSlider(g_Config.m_KrxPredBenchmarkThreads, "Threads", 1, 256);

@@ -16,6 +16,10 @@
 
 #include <game/client/gameclient.h>
 #include <game/client/prediction/entities/character.h>
+#include <game/client/prediction/entities/dragger.h>
+#include <game/client/prediction/entities/laser.h>
+#include <game/client/prediction/entities/pickup.h>
+#include <game/client/prediction/entities/projectile.h>
 #include <game/collision.h>
 #include <game/mapitems.h>
 
@@ -55,6 +59,26 @@ namespace OpenKrx
 					return true;
 			return false;
 		}
+		// Bounds retained copies of the world, separate from the replay codec.
+		constexpr size_t SNAPSHOT_BUDGET = 256 * 1024 * 1024;
+		constexpr size_t MAX_RECORDED_SNAPSHOTS = 1000000;
+
+		size_t SnapshotBytes(CGameWorld &World)
+		{
+			size_t Bytes = sizeof(CGameWorld) + sizeof(std::shared_ptr<CGameWorld>) + sizeof(size_t) + 2 * sizeof(CReplayFrame);
+			Bytes += World.m_Core.m_vSwitchers.size() * sizeof(SSwitchers);
+			auto AddEntities = [&](int Type, size_t EntityBytes) {
+				for(CEntity *pEntity = World.FindFirst(Type); pEntity; pEntity = pEntity->TypeNext())
+					Bytes += EntityBytes;
+			};
+			AddEntities(CGameWorld::ENTTYPE_CHARACTER, sizeof(CCharacter));
+			AddEntities(CGameWorld::ENTTYPE_PROJECTILE, sizeof(CProjectile));
+			AddEntities(CGameWorld::ENTTYPE_LASER, sizeof(CLaser));
+			AddEntities(CGameWorld::ENTTYPE_PICKUP, sizeof(CPickup));
+			AddEntities(CGameWorld::ENTTYPE_DRAGGER, sizeof(CDragger));
+			return Bytes;
+		}
+
 		std::shared_ptr<CGameWorld> Snapshot(const CGameWorld &World)
 		{
 			auto pCopy = std::make_shared<CGameWorld>();
@@ -161,7 +185,7 @@ namespace OpenKrx
 	void CKrxTas::ClearReplay()
 	{
 		m_Replay = {};
-		m_vWorlds.clear();
+		ClearSnapshots();
 		m_PlaybackTick = 0;
 		m_StartTick = m_FinishTick = 0;
 		m_ReplayFinishTicks = 0;
@@ -189,20 +213,45 @@ namespace OpenKrx
 		m_LastAutoSave = GameClient()->m_GameWorld.GameTick();
 	}
 
+	bool CKrxTas::HasSnapshotRoom() const
+	{
+		const size_t Used = m_vSnapshotBytes.empty() ? 0 : m_vSnapshotBytes.back();
+		return m_vWorlds.size() < MAX_RECORDED_SNAPSHOTS &&
+		       Used < SNAPSHOT_BUDGET && SnapshotBytes(*m_pWorld) <= SNAPSHOT_BUDGET - Used;
+	}
+
+	void CKrxTas::StoreSnapshot()
+	{
+		const size_t Used = m_vSnapshotBytes.empty() ? 0 : m_vSnapshotBytes.back();
+		m_vWorlds.push_back(Snapshot(*m_pWorld));
+		m_vSnapshotBytes.push_back(Used + SnapshotBytes(*m_pWorld));
+	}
+
+	void CKrxTas::ClearSnapshots()
+	{
+		m_vWorlds.clear();
+		m_vSnapshotBytes.clear();
+	}
+
 	void CKrxTas::AppendFrame(const std::array<CNetObj_PlayerInput, 2> &aInputs)
 	{
 		if(m_Replay.m_AimPrepared)
 			ResetReplayFakeAim(m_Replay);
-		auto pWorld = Snapshot(*m_pWorld);
 		for(int Slot = 0; Slot < 2; ++Slot)
 			if(auto *pCharacter = m_pWorld->GetCharacterById(m_aIds[Slot]))
 				if(pCharacter->Core()->m_Pos != vec2(0, 0))
 					m_Replay.m_aFrames[Slot].push_back({aInputs[m_aReplayInputSlots[Slot]], pCharacter->Core()->m_Pos});
-		m_vWorlds.push_back(std::move(pWorld));
+		StoreSnapshot();
 	}
 
 	void CKrxTas::Step(const std::array<CNetObj_PlayerInput, 2> &aInputs, bool Record, bool Events, int InputCount, unsigned InputMask)
 	{
+		if(Record && !HasSnapshotRoom())
+		{
+			g_Config.m_KrxRecordReplay = 0;
+			Message("TAS: Recording stopped at the snapshot memory limit.");
+			return;
+		}
 		if(!m_pWorld)
 			return;
 		m_pPreviousWorld->CopyWorldIsolated(m_pWorld.get());
@@ -421,6 +470,7 @@ namespace OpenKrx
 		m_pWorld->CopyWorldIsolated(m_vWorlds[Count - Ticks - 1].get());
 		m_pPreviousWorld->CopyWorldIsolated(m_pWorld.get());
 		m_vWorlds.resize(Count - Ticks);
+		m_vSnapshotBytes.resize(Count - Ticks);
 		if(Ticks > 0)
 			ResetReplayFakeAim(m_Replay);
 		for(auto &vFrames : m_Replay.m_aFrames)
@@ -448,7 +498,7 @@ namespace OpenKrx
 	{
 		if(!Active())
 			return;
-		for(int I = 0; I < Ticks; ++I)
+		for(int I = 0; I < Ticks && g_Config.m_KrxRecordReplay; ++I)
 		{
 			// 2f1700 explicitly supplies one input, then records both characters.
 			Step(m_aInputs, true, false, 1);
@@ -669,6 +719,7 @@ namespace OpenKrx
 		{
 			InitializeWorld(Source, true);
 			bool Valid = m_pWorld->GetCharacterById(m_aIds[0]) != nullptr;
+			bool SnapshotLimit = false;
 			for(size_t I = 0; Valid && I < m_Replay.m_aFrames[0].size(); ++I)
 			{
 				std::array<CNetObj_PlayerInput, 2> aInputs{};
@@ -687,21 +738,26 @@ namespace OpenKrx
 						if(!pCharacter || pCharacter->Core()->m_Pos != m_Replay.m_aFrames[Slot][I].m_Position)
 							Valid = false;
 					}
-				m_vWorlds.push_back(Snapshot(*m_pWorld));
+				if(!HasSnapshotRoom())
+				{
+					SnapshotLimit = true;
+					break;
+				}
+				StoreSnapshot();
 			}
-			if(Valid)
+			if(Valid && !SnapshotLimit)
 			{
 				m_ReplayFinishTicks = m_StartTick && m_FinishTick ? m_FinishTick - m_StartTick : 0;
 				g_Config.m_KrxTasPause = 1;
 			}
 			else
 			{
-				m_vWorlds.clear();
+				ClearSnapshots();
 				m_pWorld.reset();
 				m_pPreviousWorld.reset();
 				m_pInitialWorld.reset();
 				m_StartTick = m_FinishTick = 0;
-				Message("TAS: Couldn't validate run information (invalid run).");
+				Message(SnapshotLimit ? "TAS: Replay loaded without rewind snapshots (memory limit)." : "TAS: Couldn't validate run information (invalid run).");
 			}
 		}
 		return true;
@@ -987,6 +1043,11 @@ namespace OpenKrx
 		vAllInputs.insert(vAllInputs.end(), vInputs.begin(), vInputs.end());
 		for(const auto &Input : vAllInputs)
 		{
+			if(!HasSnapshotRoom())
+			{
+				Message("FentBot: Replay transfer reached the snapshot memory limit.");
+				break;
+			}
 			m_pPreviousWorld->CopyWorldIsolated(m_pWorld.get());
 			auto *pCharacter = m_pWorld->GetCharacterById(Id);
 			if(!pCharacter)
@@ -999,7 +1060,7 @@ namespace OpenKrx
 			if(!pCharacter)
 				break;
 			m_Replay.m_aFrames[0].push_back({Input, pCharacter->Core()->m_Pos});
-			m_vWorlds.push_back(Snapshot(*m_pWorld));
+			StoreSnapshot();
 		}
 		char aMessage[160];
 		str_format(aMessage, sizeof(aMessage), "FentBot: Replay transferred to TAS (%d frames). Ready for playback.", (int)m_Replay.m_aFrames[0].size());

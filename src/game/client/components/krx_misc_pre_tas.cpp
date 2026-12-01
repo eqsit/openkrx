@@ -710,7 +710,12 @@ void CKrxMiscPreTas::AfterComponentsUpdate()
 	if(g_Config.m_KrxPredBenchmark)
 	{
 		g_Config.m_KrxPredBenchmark = 0;
-		if(m_PredictionBenchmark.Start(GameClient()->KrxPredictedWorld(), GameClient()->m_aLocalIds[g_Config.m_ClDummy], g_Config.m_KrxPredBenchmarkRuns, g_Config.m_KrxPredBenchmarkThreads, GameClient()->KrxEngine()))
+		if(m_PredictionBenchmark.Running())
+		{
+			m_PredictionBenchmark.Stop();
+			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "Benchmark", "Prediction benchmark cancelled");
+		}
+		else if(m_PredictionBenchmark.Start(GameClient()->KrxPredictedWorld(), GameClient()->m_aLocalIds[g_Config.m_ClDummy], g_Config.m_KrxPredBenchmarkRuns, g_Config.m_KrxPredBenchmarkThreads, GameClient()->KrxEngine()))
 			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "Benchmark", "Benchmarking prediction in an isolated snapshot...");
 		else
 			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "Benchmark", "Prediction benchmark needs a local character and no benchmark already running");

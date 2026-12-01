@@ -21,14 +21,14 @@
 
 namespace OpenKrx
 {
+	bool IsKrxFng(CGameClient *pGameClient)
+	{
+		return pGameClient->KrxGameWorld().m_WorldConfig.m_IsFNG ||
+		       str_find_nocase(pGameClient->Client()->ServerInfo().m_aGameType, "fng") != nullptr;
+	}
+
 	namespace
 	{
-		bool IsKrxFng(CGameClient *pGameClient)
-		{
-			return pGameClient->KrxGameWorld().m_WorldConfig.m_IsFNG ||
-			       str_find_nocase(pGameClient->Client()->ServerInfo().m_aGameType, "fng") != nullptr;
-		}
-
 		void PrepareRocketWorld(CGameClient *pGameClient, CGameWorld &World)
 		{
 			World.CopyWorldIsolated(&pGameClient->KrxPredictedWorld());
@@ -239,9 +239,12 @@ namespace OpenKrx
 		{
 			const CGameWorld &m_Source;
 			int m_ClientId;
+			int m_ReleaseModulo;
+			int m_ReleaseClock;
 
 		public:
-			CWorldRocketProbe(const CGameWorld &Source, int ClientId) : m_Source(Source), m_ClientId(ClientId) {}
+			CWorldRocketProbe(const CGameWorld &Source, int ClientId, int ReleaseModulo = 1, int ReleaseClock = 0) :
+				m_Source(Source), m_ClientId(ClientId), m_ReleaseModulo(ReleaseModulo), m_ReleaseClock(ReleaseClock) {}
 
 			int DangerLife(const CNetObj_PlayerInput &CurrentInput, const CNetObj_PlayerInput &ShotInput) const override
 			{
@@ -274,7 +277,24 @@ namespace OpenKrx
 			{
 				CGameWorld Shot;
 				Shot.CopyWorldIsolated(&m_Source);
-				return Life(Shot, m_ClientId, ShotInput, 21);
+				Shot.m_WorldConfig.m_KrxPrediction = true;
+				const auto *pCharacter = Shot.GetCharacterById(m_ClientId);
+				if(!pCharacter)
+					return -1;
+				const int PreviousAttack = pCharacter->GetAttackTick();
+				auto Input = ShotInput;
+				bool Fired = false;
+				for(int Step = 0; Step <= 21; ++Step)
+				{
+					if(Step > 0 && CRocketSave::ShouldReleaseFire(m_ReleaseClock + Step, m_ReleaseModulo, Input.m_Fire))
+						Input.m_Fire = (Input.m_Fire + 1) & INPUT_STATE_MASK;
+					Tick(Shot, m_ClientId, Input);
+					pCharacter = Shot.GetCharacterById(m_ClientId);
+					Fired |= pCharacter && pCharacter->GetActiveWeapon() == WEAPON_GRENADE && pCharacter->GetAttackTick() != PreviousAttack;
+					if(Frozen(pCharacter))
+						return Fired ? Step : -1;
+				}
+				return Fired ? 9999 : -1;
 			}
 
 			int NoShotLife(const CNetObj_PlayerInput &Input) const override
@@ -353,7 +373,8 @@ namespace OpenKrx
 		Result.m_Input = Input;
 		Result.m_BaselineLife = BaselineLife;
 		auto Shot = Input;
-		++Shot.m_Fire;
+		Shot.m_Fire = (Shot.m_Fire + 1) & INPUT_STATE_MASK;
+		Shot.m_WantedWeapon = WEAPON_GRENADE + 1;
 		Result.m_Triggered = true;
 		Result.m_Input.m_WantedWeapon = WEAPON_GRENADE + 1;
 		struct CScored
@@ -436,9 +457,9 @@ namespace OpenKrx
 		return Search(Probe, Input, MouseRadius);
 	}
 
-	CRocketSaveDecision CRocketSave::SearchWorld(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input, float MouseRadius, bool ManualJump, bool CanFire)
+	CRocketSaveDecision CRocketSave::SearchWorld(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input, float MouseRadius, bool ManualJump, bool CanFire, int ReleaseModulo, int ReleaseClock)
 	{
-		const CWorldRocketProbe Probe(World, ClientId);
+		const CWorldRocketProbe Probe(World, ClientId, ReleaseModulo, ReleaseClock);
 		// An already flying grenade can support the manual jump even while the
 		// original release state prevents firing again. Do not invent a shot.
 		if(ManualJump && Input.m_Jump == 0)
@@ -603,7 +624,10 @@ namespace OpenKrx
 		CGameWorld Snapshot;
 		PrepareRocketWorld(pGameClient, Snapshot);
 		const auto Start = std::chrono::steady_clock::now();
-		auto Decision = SearchWorld(Snapshot, ClientId, Input, pGameClient->m_Controls.GetMaxMouseDistance(), ManualJump, CanFire);
+		thread_local std::mt19937 Generator(std::random_device{}());
+		const int ReleaseModulo = std::uniform_int_distribution<int>(1, 5)(Generator);
+		const int ReleaseClock = pGameClient->KrxGameWorld().GameTick();
+		auto Decision = SearchWorld(Snapshot, ClientId, Input, pGameClient->m_Controls.GetMaxMouseDistance(), ManualJump, CanFire, ReleaseModulo, ReleaseClock);
 		DefensiveIntent |= Decision.m_Triggered || Decision.m_Fired || Decision.m_KeptManualJump ||
 				   Decision.m_Input.m_WantedWeapon != Input.m_WantedWeapon;
 		const auto Micros = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - Start).count();
@@ -624,9 +648,7 @@ namespace OpenKrx
 			m_GeneratedFire = Decision.m_Input.m_Fire;
 			m_GeneratedClientId = ClientId;
 			m_GeneratedSlot = g_Config.m_ClDummy;
-			std::random_device Seed;
-			std::mt19937 Generator(Seed());
-			m_ReleaseModulo = std::uniform_int_distribution<int>(1, 5)(Generator);
+			m_ReleaseModulo = ReleaseModulo;
 		}
 		return Decision.m_Input;
 	}

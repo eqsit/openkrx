@@ -73,6 +73,10 @@ namespace OpenKrx
 		CReplay m_Replay;
 		std::unique_ptr<CGameWorld> m_pWorld, m_pPreviousWorld, m_pInitialWorld;
 		std::vector<std::shared_ptr<CGameWorld>> m_vWorlds;
+		std::vector<size_t> m_vSnapshotBytes;
+		bool HasSnapshotRoom() const;
+		void StoreSnapshot();
+		void ClearSnapshots();
 		std::array<int, 2> m_aIds = {-1, -1};
 		// A loaded replay_local controls the currently active connection (2f2cf0).
 		std::array<int, 2> m_aReplayInputSlots = {0, 1};

@@ -53,6 +53,8 @@ namespace OpenKrx
 
 	const CFlowField *CKrxTas::FollowPlayerField(vec2 Goal)
 	{
+		// Consume pending editor changes before reusing a field for this goal.
+		UpdatePathFinding();
 		if(m_FollowGoal != Goal)
 		{
 			ResetFollowPath();
@@ -133,6 +135,7 @@ namespace OpenKrx
 		if(m_LastLightTiles != g_Config.m_KrxFentLightTile || m_LastLightRadius != g_Config.m_KrxFentLightTileRadius)
 		{
 			m_PathDirty = true;
+			ResetFollowPath();
 			m_LastLightTiles = g_Config.m_KrxFentLightTile;
 			m_LastLightRadius = g_Config.m_KrxFentLightTileRadius;
 		}
@@ -147,16 +150,19 @@ namespace OpenKrx
 		{
 			std::fill(m_vTunnels.begin(), m_vTunnels.end(), 0);
 			g_Config.m_KrxTileEditorClear = g_Config.m_KrxPathFindingTunnelClear = 0;
+			ResetFollowPath();
 		}
 		if(g_Config.m_KrxTileEditorAutoFinish)
 		{
 			AutoFinish();
 			g_Config.m_KrxTileEditorAutoFinish = 0;
+			ResetFollowPath();
 		}
 		if(g_Config.m_KrxTileEditorAutoTunnel || g_Config.m_KrxPathFindingAutoTunnel)
 		{
 			AutoTunnel();
 			g_Config.m_KrxTileEditorAutoTunnel = g_Config.m_KrxPathFindingAutoTunnel = 0;
+			ResetFollowPath();
 			m_PathDirty = true;
 		}
 		if(g_Config.m_KrxPathFinding || g_Config.m_KrxPathFindingClear)
@@ -165,6 +171,7 @@ namespace OpenKrx
 			m_PathDirty = true;
 			m_NoFinish = false;
 			g_Config.m_KrxPathFinding = g_Config.m_KrxPathFindingClear = 0;
+			ResetFollowPath();
 		}
 		if(g_Config.m_KrxTileEditorEnable || g_Config.m_KrxPathFindingTunnelMode)
 		{
@@ -185,7 +192,8 @@ namespace OpenKrx
 					const vec2 P = mix(From, To, (float)I / Steps);
 					const unsigned char Kind = Input()->KeyIsPressed(KEY_MOUSE_1) ?
 						(g_Config.m_KrxTileEditorType == 1 ? TileEditor::FINISH : TileEditor::TUNNEL) : 0;
-					TileEditor::Paint(m_vTunnels, Width, Height, (int)P.x, (int)P.y, Kind);
+					if(TileEditor::Paint(m_vTunnels, Width, Height, (int)P.x, (int)P.y, Kind))
+						ResetFollowPath();
 				}
 			}
 			m_LastBrush = Brush;
@@ -231,25 +239,28 @@ namespace OpenKrx
 		CFlowField Field;
 		Field.Resize(Width, Height);
 		std::vector<vec2> vMapFinishes;
-		for(int Y = 0; Y < Height; ++Y)
-			for(int X = 0; X < Width; ++X)
-				if(Tile(X, Y, TILE_FINISH))
-					vMapFinishes.emplace_back((float)X, (float)Y);
+		if(g_Config.m_KrxFlowFieldBenchmark)
+			for(int Y = 0; Y < Height; ++Y)
+				for(int X = 0; X < Width; ++X)
+					if(!vBlocked[(size_t)Y * Width + X] && Tile(X, Y, TILE_FINISH))
+						vMapFinishes.emplace_back(X * 32.0f, Y * 32.0f);
 		m_pPathCancel = std::make_shared<std::atomic<bool>>(false);
 		const int BenchmarkRuns = g_Config.m_KrxFlowFieldBenchmark ? std::clamp(g_Config.m_KrxFlowFieldBenchmarkRuns, 1, 100) : 0;
 		g_Config.m_KrxFlowFieldBenchmark = 0;
 		m_PathFuture = std::async(std::launch::async, [BenchmarkRuns, Field = std::move(Field), vGoals = std::move(vGoals), vMapFinishes = std::move(vMapFinishes), vBlocked = std::move(vBlocked), vFinishes = std::move(vFinishes), Cancel = m_pPathCancel]() mutable {
 			CPathResult Result;
-			std::mt19937 Random(std::random_device{}());
+			std::mt19937 Random;
+			if(BenchmarkRuns > 0 && !vMapFinishes.empty())
+				Random.seed(std::random_device{}());
 			// 3427e0 measures complete field builds rather than network traffic.
 			for(int Run = 0; Run < BenchmarkRuns && !Cancel->load() && !vMapFinishes.empty(); ++Run)
 			{
 				CFlowField Probe;
 				Probe.Resize(Field.Width(), Field.Height());
 				const vec2 Goal = vMapFinishes[CFent::Uniform(Random, (uint32_t)vMapFinishes.size())];
-				// 342350 passes the randomly selected map tile coordinate unchanged.
 				const auto Start = std::chrono::steady_clock::now();
-				Probe.BuildGoals({Goal}, vBlocked, vFinishes, Cancel.get());
+				if(!Probe.BuildGoals({Goal}, vBlocked, vFinishes, Cancel.get()))
+					break;
 				const auto End = std::chrono::steady_clock::now();
 				Result.m_vBenchmarkUs.push_back((double)std::chrono::duration_cast<std::chrono::microseconds>(End - Start).count());
 			}
