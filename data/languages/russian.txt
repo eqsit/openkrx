@@ -2723,3 +2723,6 @@ not bound
 
 Show cursor
 == Показать курсор
+
+Client ads
+== Реклама клиента

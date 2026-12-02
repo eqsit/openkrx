@@ -1,5 +1,21 @@
 # Changes
 
+## v0.1.17
+
+- Добавлена вкладка Other с Telegram @openclients и переключателем рекламы.
+- Добавлена периодическая отправка ссылки на GitHub Releases в личные сообщения. Сохранённое значение настройки учитывается.
+
+## v0.1.16
+
+- Исправлены Hook Aimbot, вероятность AutoShoot и задержки выстрела.
+- Grenade Save учитывает отпускание Fire. Pilot обновляет поле при изменении препятствий, Blatant сохраняет порядок равных кандидатов.
+- TAS ограничивает объём снимков. Prediction Benchmark можно остановить из меню. Flow Field Benchmark строит поле от финиша.
+
+## v0.1.15
+
+- Fent останавливается после текущего расчёта. Spectate Scan передаёт запись в TAS.
+- Pilot сохраняет метки Finish. Исправлены сброс AutoEdge, отпускание AutoDrag, углы Aimbot и возврат оружия после Grenade Save.
+
 ## 0.1.10
 
 - Reset stale Pilot plans on reconnect and lifecycle resets.

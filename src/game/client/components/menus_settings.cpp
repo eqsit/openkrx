@@ -40,27 +40,35 @@ void CMenus::RenderSettings(CUIRect MainView)
 	TabBar.HSplitTop(50.0f, &Button, &TabBar);
 	Button.Draw(ms_ColorTabbarActive, IGraphics::CORNER_BR, 10.0f);
 
-	const char *apTabs[SETTINGS_LENGTH] = {
-		Localize("Language"),
-		Localize("General"),
-		Localize("Player"),
-		Client()->IsSixup() ? "Tee 0.7" : Localize("Tee"),
-		Localize("Appearance"),
-		Localize("Controls"),
-		Localize("Graphics"),
-		Localize("Sound"),
-		Localize("DDNet"),
-		Localize("Assets"),
-		"KRX",
-		Localize("Credits")};
+	struct CSettingsTab
+	{
+		int m_Page;
+		const char *m_pLabel;
+	};
+	const CSettingsTab aTabs[] = {
+		{SETTINGS_LANGUAGE, Localize("Language")},
+		{SETTINGS_GENERAL, Localize("General")},
+		{SETTINGS_PLAYER, Localize("Player")},
+		{SETTINGS_TEE, Client()->IsSixup() ? "Tee 0.7" : Localize("Tee")},
+		{SETTINGS_APPEARANCE, Localize("Appearance")},
+		{SETTINGS_CONTROLS, Localize("Controls")},
+		{SETTINGS_GRAPHICS, Localize("Graphics")},
+		{SETTINGS_SOUND, Localize("Sound")},
+		{SETTINGS_DDNET, Localize("DDNet")},
+		{SETTINGS_ASSETS, Localize("Assets")},
+		{SETTINGS_KRX, "KRX"},
+		{SETTINGS_OTHER, "Other"},
+		{SETTINGS_CREDITS, Localize("Credits")},
+	};
+	static_assert(std::size(aTabs) == SETTINGS_LENGTH);
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
 
-	for(int i = 0; i < SETTINGS_LENGTH; i++)
+	for(const auto &[Page, pLabel] : aTabs)
 	{
 		TabBar.HSplitTop(10.0f, nullptr, &TabBar);
 		TabBar.HSplitTop(26.0f, &Button, &TabBar);
-		if(DoButton_MenuTab(&s_aTabButtons[i], apTabs[i], g_Config.m_UiSettingsPage == i, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab[i]))
-			g_Config.m_UiSettingsPage = i;
+		if(DoButton_MenuTab(&s_aTabButtons[Page], pLabel, g_Config.m_UiSettingsPage == Page, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab[Page]))
+			g_Config.m_UiSettingsPage = Page;
 	}
 
 	if(g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE)
@@ -120,6 +128,23 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_RESERVED0);
 		RenderSettingsKrx(MainView);
+	}
+	else if(g_Config.m_UiSettingsPage == SETTINGS_OTHER)
+	{
+		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_RESERVED0);
+		CUIRect Row, Label;
+		MainView.HSplitTop(24.0f, &Row, &MainView);
+		Row.VSplitLeft(90.0f, &Label, &Row);
+		Ui()->DoLabel(&Label, "Telegram", 14.0f, TEXTALIGN_ML);
+		Row.VSplitLeft(135.0f, &Button, nullptr);
+		static CButtonContainer s_TelegramButton;
+		if(DoButton_Menu(&s_TelegramButton, "@openclients", 0, &Button))
+			Client()->ViewLink("https://t.me/openclients");
+
+		MainView.HSplitTop(8.0f, nullptr, &MainView);
+		MainView.HSplitTop(20.0f, &Button, &MainView);
+		if(DoButton_CheckBox(&g_Config.m_KrxSendAds, Localize("Client ads"), g_Config.m_KrxSendAds, &Button))
+			g_Config.m_KrxSendAds ^= 1;
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_CREDITS)
 	{

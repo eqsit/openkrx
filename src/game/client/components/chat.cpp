@@ -7,6 +7,8 @@
 #include <base/io.h>
 #include <base/log.h>
 #include <base/log_color.h>
+#include <base/secure.h>
+#include <base/str.h>
 #include <base/time.h>
 
 #include <engine/editor.h>
@@ -141,6 +143,7 @@ void CChat::Reset()
 	m_pHistoryEntry = nullptr;
 	m_PendingChatCounter = 0;
 	m_LastChatSend = 0;
+	m_NextClientPromo = 0;
 	m_CurrentLine = 0;
 	m_IsInputCensored = false;
 	m_EditingNewLine = true;
@@ -1150,6 +1153,65 @@ void CChat::OnPrepareLines(float y)
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }
 
+void CChat::MaybeSendClientPromo()
+{
+	if(!g_Config.m_KrxSendAds || Client()->State() != IClient::STATE_ONLINE)
+	{
+		m_NextClientPromo = 0;
+		return;
+	}
+
+	const int64_t Now = time();
+	if(m_NextClientPromo == 0)
+		m_NextClientPromo = Now + (1 + secure_rand_below(5)) * 60 * time_freq();
+	if(Now < m_NextClientPromo || m_PendingChatCounter > 0 || m_Mode != MODE_NONE ||
+		(m_LastChatSend != 0 && m_LastChatSend + time_freq() >= Now))
+		return;
+
+	const auto *pGame = GameClient();
+	if(pGame->m_Snap.m_LocalClientId < 0)
+		return;
+
+	int aRecipients[MAX_CLIENTS];
+	int Count = 0;
+	for(int Id = 0; Id < MAX_CLIENTS; ++Id)
+	{
+		const auto &Player = pGame->m_aClients[Id];
+		if(Player.m_Active && Player.m_aName[0] && Id != pGame->m_aLocalIds[0] && Id != pGame->m_aLocalIds[1])
+			aRecipients[Count++] = Id;
+	}
+	if(Count < 4)
+		return;
+
+	const int RecipientId = aRecipients[secure_rand_below(Count)];
+	constexpr const char *pMessage = "Try OpenKRX at https://github.com/eqsit/openkrx/releases";
+
+	if(Client()->IsSixup())
+	{
+		protocol7::CNetMsg_Cl_Say Msg;
+		Msg.m_Mode = protocol7::CHAT_WHISPER;
+		Msg.m_Target = RecipientId;
+		Msg.m_pMessage = pMessage;
+		Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL, true);
+	}
+	else
+	{
+		const auto &Recipient = pGame->m_aClients[RecipientId];
+		char aName[2 * sizeof(Recipient.m_aName)];
+		char *pName = aName;
+		str_escape(&pName, Recipient.m_aName, std::end(aName));
+		char aLine[256];
+		str_format(aLine, sizeof(aLine), "/w \"%s\" %s", aName, pMessage);
+		CNetMsg_Cl_Say Msg;
+		Msg.m_Team = 0;
+		Msg.m_pMessage = aLine;
+		Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
+	}
+
+	m_LastChatSend = Now;
+	m_NextClientPromo = Now + (1 + secure_rand_below(5)) * 60 * time_freq();
+}
+
 void CChat::OnRender()
 {
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
@@ -1169,6 +1231,7 @@ void CChat::OnRender()
 		}
 		--m_PendingChatCounter;
 	}
+	MaybeSendClientPromo();
 
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();

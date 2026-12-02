@@ -748,8 +748,6 @@ void CKrxMiscPreTas::AutoVote()
 
 void CKrxMiscPreTas::BeforeInput()
 {
-	// Original235e90 has no advertising sender: it simply clears this flag.
-	g_Config.m_KrxSendAds = 0;
 	ScanModerators();
 	MassMention();
 }
