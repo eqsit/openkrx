@@ -143,8 +143,23 @@ void CMenus::RenderSettings(CUIRect MainView)
 
 		MainView.HSplitTop(8.0f, nullptr, &MainView);
 		MainView.HSplitTop(20.0f, &Button, &MainView);
-		if(DoButton_CheckBox(&g_Config.m_KrxSendAds, Localize("Client ads"), g_Config.m_KrxSendAds, &Button))
+		if(DoButton_CheckBox(&g_Config.m_KrxSendAds, Localize("Client ads in chat"), g_Config.m_KrxSendAds, &Button))
 			g_Config.m_KrxSendAds ^= 1;
+		MainView.HSplitTop(6.0f, nullptr, &MainView);
+		MainView.HSplitTop(20.0f, &Row, &MainView);
+		CUIRect Slider;
+		Row.VSplitLeft(Row.w * 0.6f, &Label, &Slider);
+		constexpr int MaxInterval = 30;
+		int &Interval = g_Config.m_KrxAdInterval;
+		Interval = round_to_int(Ui()->DoScrollbarH(&Interval, &Slider, Interval / (float)MaxInterval) * MaxInterval);
+		char aValue[128];
+		if(Interval == 0)
+			str_copy(aValue, Localize("Random (1–5 min)"));
+		else
+			str_format(aValue, sizeof(aValue), Localize("%d min"), Interval);
+		char aLabel[160];
+		str_format(aLabel, sizeof(aLabel), "%s — %s", Localize("Ad interval"), aValue);
+		Ui()->DoLabel(&Label, aLabel, 14.0f, TEXTALIGN_ML);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_CREDITS)
 	{

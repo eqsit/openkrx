@@ -139,6 +139,7 @@ class CChat : public CComponent
 	int m_PendingChatCounter;
 	int64_t m_LastChatSend;
 	int64_t m_NextClientPromo = 0;
+	int m_ClientPromoInterval = 0;
 	void MaybeSendClientPromo();
 	int64_t m_aLastSoundPlayed[CHAT_NUM];
 	bool m_IsInputCensored;

@@ -1162,8 +1162,16 @@ void CChat::MaybeSendClientPromo()
 	}
 
 	const int64_t Now = time();
-	if(m_NextClientPromo == 0)
-		m_NextClientPromo = Now + (1 + secure_rand_below(5)) * 60 * time_freq();
+	const int Interval = g_Config.m_KrxAdInterval;
+	const auto Schedule = [Now, Interval] {
+		const int Minutes = Interval != 0 ? Interval : 1 + secure_rand_below(5);
+		return Now + Minutes * 60 * time_freq();
+	};
+	if(m_NextClientPromo == 0 || Interval != m_ClientPromoInterval)
+	{
+		m_ClientPromoInterval = Interval;
+		m_NextClientPromo = Schedule();
+	}
 	if(Now < m_NextClientPromo || m_PendingChatCounter > 0 || m_Mode != MODE_NONE ||
 		(m_LastChatSend != 0 && m_LastChatSend + time_freq() >= Now))
 		return;
@@ -1209,7 +1217,7 @@ void CChat::MaybeSendClientPromo()
 	}
 
 	m_LastChatSend = Now;
-	m_NextClientPromo = Now + (1 + secure_rand_below(5)) * 60 * time_freq();
+	m_NextClientPromo = Schedule();
 }
 
 void CChat::OnRender()
