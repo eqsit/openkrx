@@ -393,7 +393,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			Check(g_Config.m_ClFastInput, "Fast input", false, "1 tick faster visual input delay");
 			if(g_Config.m_ClFastInput)
 				Check(g_Config.m_ClFastInputOthers, "Fast input others", true, "Makes dragging other tees easier(increases other tees visual latency");
-			Check(g_Config.m_KrxHideBubble, "Hide Chat Bubble", false, "Keep Avoid, Rocket Save and other helpers active in chat and menus");
+			Check(g_Config.m_KrxHideBubble, "Hide Chat Bubble", false, "Keep the previous player state while chatting");
 			Body.HSplitTop(20.0f, &Row, &Body);
 			CUIRect VerifyButton;
 			Row.VSplitLeft(200.0f, &Row, &VerifyButton);

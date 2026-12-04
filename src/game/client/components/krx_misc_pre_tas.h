@@ -63,7 +63,7 @@ public:
 	void OnMessage(int MsgType, void *pRawMsg) override;
 	// Called inside the original input pipeline; this has no frame timer gate.
 	void BeforeInput();
-	void VoteBeforeHookSpam();
+	void RunVoting();
 	// Original 23e670 calls finish-name logic before preparing the input.
 	void BeforeSnapInput();
 	void Notify(int Type, const char *pTitle, const char *pMessage, int64_t DurationMs = 5000);

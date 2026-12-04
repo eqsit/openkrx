@@ -304,18 +304,18 @@ int CControls::SnapInput(int *pData)
 	CNetObj_PlayerInput TraceAvoid = {};
 	bool TraceEvaluated = false;
 	int64_t TracePipelineStart = 0;
-	// 23e670 hides the chat state by retaining the previous player flags.
-	// Explicit PLAYING also handles menu -> chat without retaining IN_MENU.
-	// Extend this opt-in input gate to menus so the normal helper pipeline,
-	// including Avoid and Rocket Save, keeps running while the UI owns keys.
-	if(g_Config.m_KrxHideBubble)
-		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags = PLAYERFLAG_PLAYING;
-	else if(GameClient()->m_Chat.IsActive())
-		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags = PLAYERFLAG_CHATTING;
+	int &PlayerFlags = m_aInputData[g_Config.m_ClDummy].m_PlayerFlags;
+	if(GameClient()->m_Chat.IsActive())
+	{
+		if(g_Config.m_KrxHideBubble)
+			PlayerFlags &= PLAYERFLAG_PLAYING | PLAYERFLAG_IN_MENU | PLAYERFLAG_CHATTING;
+		else
+			PlayerFlags = PLAYERFLAG_CHATTING;
+	}
 	else if(GameClient()->m_Menus.IsActive())
-		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags = PLAYERFLAG_IN_MENU;
+		PlayerFlags = PLAYERFLAG_IN_MENU;
 	else
-		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags = PLAYERFLAG_PLAYING;
+		PlayerFlags = PLAYERFLAG_PLAYING;
 
 	if(GameClient()->m_Scoreboard.IsActive())
 		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= PLAYERFLAG_SCOREBOARD;
@@ -457,16 +457,16 @@ int CControls::SnapInput(int *pData)
 		m_aKrxInput[0].ApplyMoonwalk(m_aInputData[KrxSlot], m_aLastData[KrxSlot],
 			m_aInputDirectionLeft[KrxSlot] != 0, m_aInputDirectionRight[KrxSlot] != 0, g_Config.m_KrxMoonwalk);
 		GameClient()->m_KrxMovementPreTas.GhostMove(m_aInputData[KrxSlot]);
-		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.HookRide(GameClient(), m_aInputData[KrxSlot]);
-		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.HookNearest(GameClient(), m_aInputData[KrxSlot]);
-		GameClient()->m_KrxMisc.BeforeAvoid(GameClient());
 		m_aKrxInput[0].ApplyAutoFire(m_aInputData[KrxSlot], g_Config.m_KrxAutoFire);
 		m_aKrxInput[0].ApplyAutoRehook(m_aInputData[KrxSlot],
 			pKrxCore ? pKrxCore->HookedPlayer() : -1, pKrxCore ? pKrxCore->m_HookTick : 0,
 			g_Config.m_KrxAutoRehook, pKrxCharacter != nullptr);
-		GameClient()->m_RescueBots.AdjustDummyFly(GameClient());
-		GameClient()->m_KrxMiscPreTas.VoteBeforeHookSpam();
+		GameClient()->m_KrxMisc.BeforeAvoid(GameClient());
 		m_aKrxInput[0].ApplyHookSpam(m_aInputData[KrxSlot], g_Config.m_KrxHookSpam);
+		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.HookRide(GameClient(), m_aInputData[KrxSlot]);
+		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.HookNearest(GameClient(), m_aInputData[KrxSlot]);
+		GameClient()->m_KrxMiscPreTas.RunVoting();
+		GameClient()->m_RescueBots.AdjustDummyFly(GameClient());
 		m_aInputData[KrxSlot] = GameClient()->m_RescueBots.AdjustAutoShotgun(GameClient(), m_aInputData[KrxSlot], KrxClientId);
 		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.JetRide(GameClient(), m_aInputData[KrxSlot]);
 		m_aInputData[KrxSlot] = GameClient()->m_RescueBots.AdjustAutoAled(GameClient(), m_aInputData[KrxSlot], KrxClientId);
@@ -494,7 +494,7 @@ int CControls::SnapInput(int *pData)
 			m_aMousePos[KrxSlot] = AimDecision.m_VisibleAim;
 		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.FakeAim(GameClient(), m_aInputData[KrxSlot]);
 		GameClient()->m_KrxMisc.AfterAvoid(GameClient());
-		m_aInputData[KrxSlot] = GameClient()->m_RescueBots.AdjustAutoUnfreeze(GameClient(), m_aInputData[KrxSlot], KrxClientId);
+		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.AutoJumpSave(GameClient(), m_aInputData[KrxSlot]);
 		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.Balance(GameClient(), m_aInputData[KrxSlot]);
 		// Original 26d2d0 applies PixelWalk and QuickStop after Avoid.
 		bool KrxGrounded = false;
@@ -511,7 +511,7 @@ int CControls::SnapInput(int *pData)
 		m_aKrxInput[0].ApplyLate(m_aInputData[KrxSlot], GameClient()->m_PredictedChar.m_Vel.x,
 			KrxCanBrake, KrxGrounded, g_Config.m_KrxPixelWalk, g_Config.m_KrxQuickStop, g_Config.m_KrxQuickStopGrounded);
 
-		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.AutoJumpSave(GameClient(), m_aInputData[KrxSlot]);
+		m_aInputData[KrxSlot] = GameClient()->m_RescueBots.AdjustAutoUnfreeze(GameClient(), m_aInputData[KrxSlot], KrxClientId);
 
 		// KRX's pipeline evaluates the grenade saver after Avoid and before
 		// packet change detection, so a rescue shot cannot be dropped.

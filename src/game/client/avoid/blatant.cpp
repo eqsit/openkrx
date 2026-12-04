@@ -398,10 +398,14 @@ namespace OpenKrx
 		if(m_Settings.m_TrackPoint && m_TrackPoint)
 			AimAt(Input, *m_TrackPoint, World.Position());
 
-		// Guard, cheap half: KRX evaluates the full greedy first and then this
-		// constant probe, but with Auto Drag disabled the greedy plan is discarded
-		// on success, so checking the probe first has the same result for a
-		// fraction of the cost.
+		// The reference evaluates Greedy first. An independent world can
+		// skip that result when the current input is already safe.
+		std::optional<CBlatantPlan> Guard;
+		if(!World.CanElideIndependentProbes())
+		{
+			Guard = Greedy(World, Input, m_Settings.m_CheckTicks, m_TrackPoint);
+			m_Diagnostic.m_GreedyLife = Guard->m_Life;
+		}
 		m_Diagnostic.m_ConstantLife = ConstantLife(World, Input, m_Settings.m_KickInTicks);
 		if(m_Diagnostic.m_ConstantLife == CBlatantPlan::SAFE)
 		{
@@ -410,15 +414,14 @@ namespace OpenKrx
 			return m_Settings.m_AutoDrag ? AutoDrag(World, Input, MouseAim) : Input;
 		}
 
-		// Guard, expensive half: a safe greedy plan is stored for NSIF and the
-		// current input is returned unchanged.
-		const auto Guard = Greedy(World, Input, m_Settings.m_CheckTicks, m_TrackPoint);
-		m_Diagnostic.m_GreedyLife = Guard.m_Life;
-		if(Guard.m_Life == CBlatantPlan::SAFE)
+		if(!Guard)
+			Guard = Greedy(World, Input, m_Settings.m_CheckTicks, m_TrackPoint);
+		m_Diagnostic.m_GreedyLife = Guard->m_Life;
+		if(Guard->m_Life == CBlatantPlan::SAFE)
 		{
 			m_LastDecisionLife = CBlatantPlan::SAFE;
 			m_Diagnostic.m_pReason = "greedy_safe";
-			m_vLastPlan = Guard.m_vInputs;
+			m_vLastPlan = std::move(Guard->m_vInputs);
 			return m_Settings.m_AutoDrag ? AutoDrag(World, Input, MouseAim) : Input;
 		}
 

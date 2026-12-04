@@ -785,7 +785,7 @@ MACRO_CONFIG_INT(KrxPixelWalk, krx_pixelwalk, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_
 MACRO_CONFIG_INT(KrxQuickStop, krx_quickstop, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Quick Stop")
 MACRO_CONFIG_INT(KrxQuickStopGrounded, krx_quickstop_grounded, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Quick Stop only when grounded")
 MACRO_CONFIG_INT(KrxKillOnFreeze, krx_killonfreeze, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Kills on freeze on/off")
-MACRO_CONFIG_INT(KrxHideBubble, krx_hidebubble, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Hide chat/menu player flags and keep helpers active while the UI is open")
+MACRO_CONFIG_INT(KrxHideBubble, krx_hidebubble, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Keep the previous player state while chatting")
 MACRO_CONFIG_INT(KrxMoonwalk, krx_moonwalk, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Moonwalk Bot")
 MACRO_CONFIG_INT(KrxAutoTeam, krx_auto_team, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto team on join on/off")
 MACRO_CONFIG_INT(KrxAutoTeamPreferred, krx_auto_team_preferred, 1, 1, 63, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto team on join preferred team number 1-63")

@@ -90,6 +90,7 @@ public:
 		bool m_KrxAvoidDeath = false;
 		bool m_KrxAvoidTeles = false;
 		bool m_KrxCapturedAvoid = false;
+		float m_KrxAimLaserReach = 0.0f;
 		bool m_KrxExplosionStrengthValid = false;
 		float m_KrxExplosionStrength = 0.0f;
 	} m_WorldConfig{};

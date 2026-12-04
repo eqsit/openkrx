@@ -62,6 +62,11 @@ namespace OpenKrx
 		CAimbot();
 		~CAimbot();
 		void OnReset();
+		void ResetTasAim()
+		{
+			m_HookAim = {};
+			m_HookAcquired = false;
+		}
 		void SetJobEngine(IEngine *pEngine) { m_pJobEngine = pEngine; }
 		void SetSettings(const CAimbotSettings &Settings) { m_CachedSettings = Settings; }
 		CAimbotDecision AdjustInput(CGameClient *pGameClient, CNetObj_PlayerInput Input,

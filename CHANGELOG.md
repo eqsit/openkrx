@@ -1,5 +1,12 @@
 # Changes
 
+## v0.1.18
+
+- Restore input-helper order and correct Hook target selection, automatic fire timing, and shotgun aiming.
+- Use the actual Follow Player goal when deciding whether a teleporter can open in its flow field.
+- Correct TAS freeze detection, rewind state, and recorded finish times.
+- Use TAS-world positions in aim overlays and make Client ads opt-in by default.
+
 ## v0.1.17
 
 - Добавлена вкладка Other с Telegram @openclients и переключателем рекламы.

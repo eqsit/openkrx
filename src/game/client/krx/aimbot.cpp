@@ -515,7 +515,9 @@ namespace OpenKrx
 		{
 			World.m_WorldConfig.m_KrxExplosionStrengthValid = true;
 			World.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[Slot].m_ExplosionStrength;
-			World.m_WorldConfig.m_IsFNG |= IsKrxFng(pGameClient);
+			World.m_WorldConfig.m_IsFNG = IsKrxFng(pGameClient);
+			if(pGameClient->m_aTuning[0].m_LaserReach < 2.0f || pGameClient->m_aTuning[1].m_LaserReach < 2.0f)
+				World.m_WorldConfig.m_KrxAimLaserReach = 800.0f;
 		}
 		auto RemoveOwnShots = [ClientId](CEntity *pEntity, auto Owner) {
 			while(pEntity)
@@ -535,18 +537,20 @@ namespace OpenKrx
 			return Decision;
 		const int Weapon = pLocal->GetActiveWeapon();
 		const bool Fng = World.m_WorldConfig.m_IsFNG;
-		const auto *pTuning = pGameClient ? &pGameClient->m_aTuning[0] : pLocal->GetTuning(pLocal->GetOverriddenTuneZone());
-		float Range = pTuning->m_HookLength + 56.0f;
-		const bool WeaponEnabled = Weapon >= WEAPON_HAMMER && Weapon <= WEAPON_LASER && Settings.m_aWeapons[Weapon].m_Enabled;
-		if(WeaponEnabled)
-			Range = Weapon == WEAPON_HAMMER ? pTuning->m_HookLength : pTuning->m_LaserReach + 30.0f;
+		// Apply the FNG hammer rule in this helper's simulation only.
+		if(pGameClient && Fng)
+		{
+			auto Core = pLocal->GetCore();
+			Core.m_HammerHitDisabled = false;
+			pLocal->SetCore(Core);
+		}
 		for(CEntity *pEntity = World.FindFirst(CGameWorld::ENTTYPE_CHARACTER); pEntity;)
 		{
 			CEntity *pNext = pEntity->TypeNext();
 			auto *pCharacter = static_cast<CCharacter *>(pEntity);
 			const int Id = pCharacter->GetCid();
 			if(Id != ClientId && !pCharacter->m_IsLocal &&
-				((pGameClient && ((!pGameClient->m_Snap.m_aCharacters[Id].m_Active && pCharacter->m_SnapTicks > 10) || pGameClient->IsOtherTeam(Id))) || distance(pCharacter->m_Pos, pLocal->m_Pos) > Range))
+				pGameClient && ((!pGameClient->m_Snap.m_aCharacters[Id].m_Active && pCharacter->m_SnapTicks > 10) || pGameClient->IsOtherTeam(Id)))
 				delete pCharacter;
 			pEntity = pNext;
 		}
@@ -613,15 +617,12 @@ namespace OpenKrx
 		if(m_FireLength)
 		{
 			const int Tick = pGameClient ? pGameClient->KrxGameWorld().GameTick() : Source.GameTick();
-			if(Decision.m_Input.m_Fire != m_FireCounter || !(Decision.m_Input.m_Fire & 1))
-				m_FireLength = 0;
-			else if(Tick % m_FireLength == 0)
-			{
-				Decision.m_Input.m_Fire = (Decision.m_Input.m_Fire + 1) & INPUT_STATE_MASK;
-				m_FireLength = 0;
-			}
-			else
+			if(Tick % m_FireLength != 0)
 				return Decision;
+			// Keep the release cadence even after another input stage takes ownership.
+			if(Decision.m_Input.m_Fire == m_FireCounter && (m_FireCounter & 1))
+				Decision.m_Input.m_Fire = (Decision.m_Input.m_Fire + 1) & INPUT_STATE_MASK;
+			m_FireLength = 0;
 		}
 		if(!(Decision.m_Input.m_Fire & 1) && !Settings.m_AutoShoot)
 			return Decision;
@@ -700,6 +701,8 @@ namespace OpenKrx
 		const int Weapon = pLocal->GetActiveWeapon();
 		const bool WeaponEnabled = Weapon >= WEAPON_HAMMER && Weapon <= WEAPON_LASER && Settings.m_aWeapons[Weapon].m_Enabled;
 		const bool Fng = World.m_WorldConfig.m_IsFNG;
+		const float LaserReach = World.m_WorldConfig.m_KrxAimLaserReach > 0.0f ?
+			World.m_WorldConfig.m_KrxAimLaserReach : (float)pTuning->m_LaserReach;
 		auto Select = [&](const CAimbotWeaponSettings &Setting, bool Hook) {
 			int Best = -1;
 			float Score = std::numeric_limits<float>::max();
@@ -710,7 +713,7 @@ namespace OpenKrx
 				const float PhysicalDistance = distance(pLocal->m_Pos, Target.m_Position);
 				const float Distance = Setting.m_Priority == 1 ? PhysicalDistance : distance(pLocal->m_Pos + Mouse, Target.m_Position);
 				const float Max = Hook ? pTuning->m_HookLength + 30.0f : Weapon == WEAPON_HAMMER ? (float)pTuning->m_HookLength :
-														   pTuning->m_LaserReach + 30.0f;
+														   LaserReach + 30.0f;
 				if(PhysicalDistance > Max || Distance >= Score)
 					continue;
 				if(!Hook && Fng && Weapon != WEAPON_HAMMER && Target.m_Frozen)

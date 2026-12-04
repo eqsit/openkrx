@@ -604,7 +604,7 @@ namespace OpenKrx
 		};
 		std::vector<CScoredAim> vCandidates;
 		const float Span = Fov < 315.0f ? Fov * pi / 180.0f : 2.0f * pi;
-		const float Center = angle(Mouse);
+		const float Center = std::atan2(Mouse.y, Mouse.x);
 		// New 324bb0 evaluates exactly Points directions, including both FOV
 		// endpoints. The older sector/wall prefilter is no longer present.
 		for(int Index = 0; Index < Points; ++Index)

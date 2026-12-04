@@ -213,11 +213,14 @@ namespace OpenKrx
 		if(!g_Config.m_KrxAimbot)
 			return;
 		const int Id = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
-		if(Id < 0 || Id >= MAX_CLIENTS || !GameClient()->KrxPredictedWorld().GetCharacterById(Id))
+		auto &World = GameClient()->KrxPredictedWorld();
+		const auto *pLocal = World.GetCharacterById(Id);
+		if(!pLocal)
 			return;
+		const bool Recording = GameClient()->m_Tas.Active();
 		if(g_Config.m_KrxAimbotDrawFov)
 		{
-			const vec2 Pos = GameClient()->m_LocalCharacterPos;
+			const vec2 Pos = Recording ? pLocal->Core()->m_Pos : GameClient()->m_LocalCharacterPos;
 			const float Base = angle(GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy]);
 			for(int Sign : {-1, 1})
 			{
@@ -230,7 +233,6 @@ namespace OpenKrx
 		if(!g_Config.m_KrxAimbotTargetBox)
 			return;
 		const int HookTarget = GameClient()->m_Aimbot.HookTarget(), WeaponTarget = GameClient()->m_Aimbot.WeaponTarget();
-		const auto *pLocal = GameClient()->KrxPredictedWorld().GetCharacterById(Id);
 		const int Weapon = pLocal->GetActiveWeapon();
 		const int aWeaponEnabled[] = {g_Config.m_KrxAimbotWeaponHammer, g_Config.m_KrxAimbotWeaponGun, g_Config.m_KrxAimbotWeaponShotgun, g_Config.m_KrxAimbotWeaponGrenade, g_Config.m_KrxAimbotWeaponLaser};
 		const bool WeaponEnabled = Weapon >= WEAPON_HAMMER && Weapon <= WEAPON_LASER && aWeaponEnabled[Weapon];
@@ -239,9 +241,14 @@ namespace OpenKrx
 			const int Target = TargetIndex == 0 ? HookTarget : WeaponTarget;
 			if((TargetIndex == 0 && !g_Config.m_KrxAimbotWeaponHook) || (TargetIndex == 1 && (!WeaponEnabled || (Target == HookTarget && g_Config.m_KrxAimbotWeaponHook))))
 				continue;
-			if(Target < 0 || Target >= MAX_CLIENTS || !GameClient()->m_aClients[Target].m_Active)
+			if(Target < 0 || Target >= MAX_CLIENTS)
 				continue;
-			const vec2 Pos = GameClient()->m_aClients[Target].m_RenderPos;
+			const auto *pTarget = Recording ? World.GetCharacterById(Target) : nullptr;
+			if(Recording ? pTarget == nullptr : !GameClient()->m_aClients[Target].m_Active)
+				continue;
+			const vec2 Pos = pTarget ? pTarget->Core()->m_Pos : GameClient()->m_aClients[Target].m_RenderPos;
+			if(Pos == vec2(0, 0))
+				continue;
 			const ColorRGBA Color = TargetIndex == 0 ? ColorRGBA(1, 0, 0, 1) : ColorRGBA(1, .65f, 0, 1);
 			WorldLine(Pos + vec2(-21, -21), Pos + vec2(21, -21), Color, 3);
 			WorldLine(Pos + vec2(21, -21), Pos + vec2(21, 21), Color, 3);

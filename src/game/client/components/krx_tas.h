@@ -72,7 +72,12 @@ namespace OpenKrx
 	private:
 		CReplay m_Replay;
 		std::unique_ptr<CGameWorld> m_pWorld, m_pPreviousWorld, m_pInitialWorld;
-		std::vector<std::shared_ptr<CGameWorld>> m_vWorlds;
+		struct CWorldSnapshot
+		{
+			std::shared_ptr<CGameWorld> m_pWorld;
+			int m_StartTick, m_FinishTick, m_FinishDuration;
+		};
+		std::vector<CWorldSnapshot> m_vWorlds;
 		std::vector<size_t> m_vSnapshotBytes;
 		bool HasSnapshotRoom() const;
 		void StoreSnapshot();
@@ -147,8 +152,8 @@ namespace OpenKrx
 		void HandleWorldEvents();
 		void AutoRewind();
 		bool MakePath(const char *pName, std::string &Path, bool Auto) const;
-		bool PathTileBlocked(int Index, unsigned char EditorTile) const;
-		void PathTiles(std::vector<unsigned char> &vBlocked, std::vector<unsigned char> &vFinishes) const;
+		bool PathTileBlocked(int Index, unsigned char EditorTile, bool TeleportGoal) const;
+		void PathTiles(std::vector<unsigned char> &vBlocked, std::vector<unsigned char> &vFinishes, std::optional<vec2> FollowGoal = std::nullopt) const;
 		void AutoTunnel();
 		void AutoFinish();
 	};

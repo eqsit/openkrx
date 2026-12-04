@@ -35,7 +35,7 @@ namespace OpenKrx
 	{
 		bool Frozen(const CCharacter *pCharacter)
 		{
-			return pCharacter && (pCharacter->m_FreezeTime > 0 || pCharacter->Core()->m_DeepFrozen);
+			return pCharacter && (pCharacter->m_FreezeTime > 0 || pCharacter->Core()->m_DeepFrozen || pCharacter->Core()->m_IsInFreeze);
 		}
 		void SetTasPredictionFlags(CGameWorld &World)
 		{
@@ -65,7 +65,7 @@ namespace OpenKrx
 
 		size_t SnapshotBytes(CGameWorld &World)
 		{
-			size_t Bytes = sizeof(CGameWorld) + sizeof(std::shared_ptr<CGameWorld>) + sizeof(size_t) + 2 * sizeof(CReplayFrame);
+			size_t Bytes = sizeof(CGameWorld) + sizeof(std::shared_ptr<CGameWorld>) + 3 * sizeof(int) + sizeof(size_t) + 2 * sizeof(CReplayFrame);
 			Bytes += World.m_Core.m_vSwitchers.size() * sizeof(SSwitchers);
 			auto AddEntities = [&](int Type, size_t EntityBytes) {
 				for(CEntity *pEntity = World.FindFirst(Type); pEntity; pEntity = pEntity->TypeNext())
@@ -187,6 +187,8 @@ namespace OpenKrx
 		m_Replay = {};
 		ClearSnapshots();
 		m_PlaybackTick = 0;
+		GameClient()->m_Aimbot.ResetTasAim();
+		GameClient()->m_RescueBots.ResetTasAim();
 		m_StartTick = m_FinishTick = 0;
 		m_ReplayFinishTicks = 0;
 		m_OverwriteName.clear();
@@ -223,7 +225,7 @@ namespace OpenKrx
 	void CKrxTas::StoreSnapshot()
 	{
 		const size_t Used = m_vSnapshotBytes.empty() ? 0 : m_vSnapshotBytes.back();
-		m_vWorlds.push_back(Snapshot(*m_pWorld));
+		m_vWorlds.push_back({Snapshot(*m_pWorld), m_StartTick, m_FinishTick, m_ReplayFinishTicks});
 		m_vSnapshotBytes.push_back(Used + SnapshotBytes(*m_pWorld));
 	}
 
@@ -277,8 +279,9 @@ namespace OpenKrx
 			if(TouchesRaceTile(*Collision(), *pCharacter, TILE_FINISH) && m_StartTick && !m_FinishTick)
 			{
 				m_FinishTick = m_pWorld->GameTick();
+				m_ReplayFinishTicks = m_FinishTick - m_StartTick;
 				char aMessage[128];
-				const float Seconds = (m_FinishTick - m_StartTick) / 50.0f;
+				const float Seconds = m_ReplayFinishTicks / 50.0f;
 				str_format(aMessage, sizeof(aMessage), "TAS: Finished in %d minute(s) %5.2f second(s).", (int)Seconds / 60, std::fmod(Seconds, 60.0f));
 				Message(aMessage);
 			}
@@ -389,12 +392,17 @@ namespace OpenKrx
 		}
 		m_WasRecording = true;
 		m_aInputs = {Controls.m_aInputData[0], Controls.m_aInputData[1]};
-		if(g_Config.m_KrxTasForward && (!m_ForwardHeld || !g_Config.m_KrxTickControlStep))
+		const bool ForwardRequested = g_Config.m_KrxTasForward != 0;
+		if(!ForwardRequested)
+			m_ForwardHeld = false;
+		if(ForwardRequested && (!m_ForwardHeld || !g_Config.m_KrxTickControlStep))
+		{
 			Forward(g_Config.m_KrxTickControlTicks);
+			m_ForwardHeld = true;
+		}
 		if(g_Config.m_KrxTasRewind && (!m_RewindHeld || !g_Config.m_KrxTickControlStep))
 			Rewind(g_Config.m_KrxTickControlTicks);
 		m_RewindHeld = g_Config.m_KrxTasRewind != 0;
-		m_ForwardHeld = g_Config.m_KrxTasForward != 0;
 		if(g_Config.m_KrxTasAutoForward && !m_RewindHeld)
 		{
 			auto *pCharacter = m_pWorld->GetCharacterById(GameClient()->m_aLocalIds[Slot]);
@@ -412,13 +420,20 @@ namespace OpenKrx
 					pProbe->OnDirectInput(&m_aInputs[Slot]);
 					pProbe->OnPredictedInput(&m_aInputs[Slot]);
 					Probe.Tick();
-					if(pProbe->m_FreezeTime < 1 && !pProbe->Core()->m_DeepFrozen)
+					pProbe = Probe.GetCharacterById(GameClient()->m_aLocalIds[Slot]);
+					if(!pProbe)
+						break;
+					if(pProbe->m_FreezeTime < 1 && !pProbe->Core()->m_IsInFreeze)
 					{
 						Ticks = I;
 						break;
 					}
 				}
-				Forward(Ticks);
+				if(Ticks > 0 && (!m_ForwardHeld || !g_Config.m_KrxTickControlStep))
+				{
+					Forward(Ticks);
+					m_ForwardHeld = true;
+				}
 			}
 		}
 		AutoRewind();
@@ -460,14 +475,18 @@ namespace OpenKrx
 		std::array<bool, 2> aRestoreFire{};
 		if(Ticks > 0)
 			for(int Slot = 0; Slot < 2; ++Slot)
-				if(auto *pCharacter = m_vWorlds[Count - Ticks]->GetCharacterById(m_aIds[Slot]))
+				if(auto *pCharacter = m_vWorlds[Count - Ticks].m_pWorld->GetCharacterById(m_aIds[Slot]))
 				{
 					// 2f5890 reads the first removed snapshot before popping it,
 					// using LatestInput.Fire (character+154), not target CurrentInput.
 					aFire[Slot] = pCharacter->DiagnosticLatestInput().m_Fire;
 					aRestoreFire[Slot] = true;
 				}
-		m_pWorld->CopyWorldIsolated(m_vWorlds[Count - Ticks - 1].get());
+		const auto &Snapshot = m_vWorlds[Count - Ticks - 1];
+		m_pWorld->CopyWorldIsolated(Snapshot.m_pWorld.get());
+		m_StartTick = Snapshot.m_StartTick;
+		m_FinishTick = Snapshot.m_FinishTick;
+		m_ReplayFinishTicks = Snapshot.m_FinishDuration;
 		m_pPreviousWorld->CopyWorldIsolated(m_pWorld.get());
 		m_vWorlds.resize(Count - Ticks);
 		m_vSnapshotBytes.resize(Count - Ticks);
@@ -487,7 +506,8 @@ namespace OpenKrx
 					GameClient()->m_HammerInput.m_Fire = aFire[Slot];
 				}
 			}
-		m_FinishTick = 0;
+		GameClient()->m_Aimbot.ResetTasAim();
+		GameClient()->m_RescueBots.ResetTasAim();
 		if(Ticks > 0)
 			m_LastStep = time_get_nanoseconds().count();
 		if(g_Config.m_KrxTickControlPause && Ticks > 0)
@@ -513,14 +533,18 @@ namespace OpenKrx
 		if(!Active() || !g_Config.m_KrxTasAutoRewind || g_Config.m_KrxTasRewind || m_vWorlds.size() <= 10)
 			return;
 		const int Id = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
-		if(!Frozen(m_pWorld->GetCharacterById(Id)) || Frozen(m_pPreviousWorld->GetCharacterById(Id)))
+		const auto *pCurrent = m_pWorld->GetCharacterById(Id);
+		const auto *pPrevious = m_pPreviousWorld->GetCharacterById(Id);
+		if(!pCurrent || !pPrevious ||
+			(pCurrent->m_FreezeTime <= 0 && !pCurrent->Core()->m_IsInFreeze) ||
+			pPrevious->m_FreezeTime != 0 || pPrevious->Core()->m_IsInFreeze)
 			return;
 		int BestLife = 0, BestRewind = 10;
 		for(int Back = 4; Back < 10; ++Back)
 			for(int Slot = 0; Slot < 2; ++Slot)
 			{
 				CGameWorld Probe;
-				Probe.CopyWorldIsolated(m_vWorlds[m_vWorlds.size() - Back - 1].get());
+				Probe.CopyWorldIsolated(m_vWorlds[m_vWorlds.size() - Back - 1].m_pWorld.get());
 				auto *pInputCharacter = Probe.GetCharacterById(m_aIds[Slot]);
 				if(!pInputCharacter)
 					return;
@@ -541,7 +565,7 @@ namespace OpenKrx
 					pCharacter->OnPredictedInput(&Input);
 					Probe.Tick();
 					pCharacter = Probe.GetCharacterById(Id);
-					if(!pCharacter || Frozen(pCharacter) || pCharacter->Core()->m_LiveFrozen)
+					if(!pCharacter || Frozen(pCharacter))
 					{
 						Life = Tick;
 						break;
@@ -747,7 +771,6 @@ namespace OpenKrx
 			}
 			if(Valid && !SnapshotLimit)
 			{
-				m_ReplayFinishTicks = m_StartTick && m_FinishTick ? m_FinishTick - m_StartTick : 0;
 				g_Config.m_KrxTasPause = 1;
 			}
 			else
@@ -756,7 +779,7 @@ namespace OpenKrx
 				m_pWorld.reset();
 				m_pPreviousWorld.reset();
 				m_pInitialWorld.reset();
-				m_StartTick = m_FinishTick = 0;
+				m_StartTick = m_FinishTick = m_ReplayFinishTicks = 0;
 				Message(SnapshotLimit ? "TAS: Replay loaded without rewind snapshots (memory limit)." : "TAS: Couldn't validate run information (invalid run).");
 			}
 		}
@@ -842,7 +865,8 @@ namespace OpenKrx
 		CGameWorld Probe;
 		Probe.CopyWorldIsolated(&GameClient()->m_GameWorld);
 		SetTasPredictionFlags(Probe);
-		int Start = 0, Finish = 0;
+		int Start = 0;
+		std::optional<int> FinishTicks;
 		for(size_t I = 0; I < m_Replay.m_aFrames[0].size(); ++I)
 		{
 			for(int Slot = 0; Slot < 2; ++Slot)
@@ -861,11 +885,11 @@ namespace OpenKrx
 					{
 						if(TouchesRaceTile(*Collision(), *pCharacter, TILE_START))
 							Start = Probe.GameTick();
-						if(TouchesRaceTile(*Collision(), *pCharacter, TILE_FINISH) && Start && !Finish)
-							Finish = Probe.GameTick();
+						if(TouchesRaceTile(*Collision(), *pCharacter, TILE_FINISH) && Start && !FinishTicks)
+							FinishTicks = Probe.GameTick() - Start;
 					}
 		}
-		const int Ticks = Start && Finish ? Finish - Start : 0;
+		const int Ticks = FinishTicks.value_or(0);
 		// 2f24b0 writes the last measured race time only for a completed run.
 		// Replay metadata Finish Time is populated separately by 2f2cf0.
 		if(Ticks)

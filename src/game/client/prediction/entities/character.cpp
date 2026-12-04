@@ -438,7 +438,8 @@ void CCharacter::FireWeapon()
 		}
 		else if(GameWorld()->m_WorldConfig.m_IsDDRace)
 		{
-			float LaserReach = GetTuning(GetOverriddenTuneZone())->m_LaserReach;
+			const float OverrideReach = GameWorld()->m_WorldConfig.m_KrxAimLaserReach;
+			const float LaserReach = OverrideReach > 0.0f ? OverrideReach : (float)GetTuning(GetOverriddenTuneZone())->m_LaserReach;
 
 			new CLaser(GameWorld(), m_Pos, Direction, LaserReach, GetCid(), WEAPON_SHOTGUN);
 		}
@@ -469,7 +470,8 @@ void CCharacter::FireWeapon()
 
 	case WEAPON_LASER:
 	{
-		float LaserReach = GetTuning(GetOverriddenTuneZone())->m_LaserReach;
+		const float OverrideReach = GameWorld()->m_WorldConfig.m_KrxAimLaserReach;
+		const float LaserReach = OverrideReach > 0.0f ? OverrideReach : (float)GetTuning(GetOverriddenTuneZone())->m_LaserReach;
 
 		new CLaser(GameWorld(), m_Pos, Direction, LaserReach, GetCid(), WEAPON_LASER);
 		GameWorld()->CreatePredictedSound(m_Pos, SOUND_LASER_FIRE, GetCid());

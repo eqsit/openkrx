@@ -734,10 +734,10 @@ void CKrxMiscPreTas::ConDiscordPayload(IConsole::IResult *pResult, void *pUserDa
 	pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "krx_discord_payload", pResult->GetString(0), ColorRGBA(1, .5f, .5f, 1));
 }
 
-void CKrxMiscPreTas::VoteBeforeHookSpam()
+void CKrxMiscPreTas::RunVoting()
 {
-	AutoVote();
 	AutoVoteKick();
+	AutoVote();
 }
 
 void CKrxMiscPreTas::AutoVote()

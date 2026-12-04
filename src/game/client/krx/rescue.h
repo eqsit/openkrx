@@ -57,6 +57,11 @@ namespace OpenKrx
 			vec2 m_Aim = vec2(0, 0);
 		};
 		void OnReset();
+		void ResetTasAim()
+		{
+			m_LastUnfreezeAim = {};
+			m_UnfreezeAimReleased = true;
+		}
 		void AdjustDummyFly(CGameClient *pGameClient);
 		CNetObj_PlayerInput AdjustAutoAled(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId);
 		CNetObj_PlayerInput AdjustAutoShotgun(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId);

@@ -79,7 +79,7 @@ namespace OpenKrx
 		if(Width <= 0 || Height <= 0)
 			return nullptr;
 		std::vector<unsigned char> vBlocked, vFinishes;
-		PathTiles(vBlocked, vFinishes);
+		PathTiles(vBlocked, vFinishes, Goal);
 		m_pFollowCancel = std::make_shared<std::atomic<bool>>(false);
 		m_FollowFuture = std::async(std::launch::async, [Width, Height, Goal, vBlocked = std::move(vBlocked), vFinishes = std::move(vFinishes), Cancel = m_pFollowCancel] {
 			CFlowField Field;
@@ -90,13 +90,13 @@ namespace OpenKrx
 		return nullptr;
 	}
 
-	bool CKrxTas::PathTileBlocked(int Index, unsigned char EditorTile) const
+	bool CKrxTas::PathTileBlocked(int Index, unsigned char EditorTile, bool TeleportGoal) const
 	{
 		const int Tile = Collision()->GetTileIndex(Index), Front = Collision()->GetFrontTileIndex(Index);
 		const bool Tele = Collision()->IsTeleport(Index) || Collision()->IsEvilTeleport(Index) ||
 			Collision()->IsCheckTeleport(Index) || Collision()->IsCheckEvilTeleport(Index);
 		// 3410e0: a tele-in explicitly selected as a finish is traversable.
-		if(Tele && (EditorTile & TileEditor::FINISH))
+		if(Tele && TeleportGoal)
 			return false;
 		// New KRX's light-tile branch calls both getters but does not consume
 		// their results before returning blocked. Preserve the observed result.
@@ -105,7 +105,7 @@ namespace OpenKrx
 		return Freeze || Blocked(Tile) || Blocked(Front) || Tele || (EditorTile & TileEditor::TUNNEL);
 	}
 
-	void CKrxTas::PathTiles(std::vector<unsigned char> &vBlocked, std::vector<unsigned char> &vFinishes) const
+	void CKrxTas::PathTiles(std::vector<unsigned char> &vBlocked, std::vector<unsigned char> &vFinishes, std::optional<vec2> FollowGoal) const
 	{
 		const int Width = m_FlowField.Width(), Height = m_FlowField.Height();
 		vBlocked.resize((size_t)Width * Height);
@@ -114,8 +114,11 @@ namespace OpenKrx
 			for(int X = 0; X < Width; ++X)
 			{
 				const size_t Cell = (size_t)Y * Width + X;
-				const int Index = Collision()->GetPureMapIndex(vec2(X * 32.0f, Y * 32.0f));
-				vBlocked[Cell] = PathTileBlocked(Index, m_vTunnels[Cell]);
+				const vec2 Corner(X * 32.0f, Y * 32.0f);
+				const int Index = Collision()->GetPureMapIndex(Corner);
+				const unsigned char EditorTile = m_vTunnels[Cell];
+				const bool TeleportGoal = FollowGoal ? *FollowGoal == Corner : (EditorTile & TileEditor::FINISH) != 0;
+				vBlocked[Cell] = PathTileBlocked(Index, EditorTile, TeleportGoal);
 				// The Gaussian pass skips raw game-layer finish tiles.
 				vFinishes[Cell] = Collision()->GetTileIndex(Index) == TILE_FINISH;
 			}
