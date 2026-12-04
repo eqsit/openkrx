@@ -1,5 +1,5 @@
 // GoodCrack registry: original defaults/ranges; intentionally included repeatedly.
-MACRO_CONFIG_INT(KrxSendAds, krx_sendads, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Send occasional ads")
+MACRO_CONFIG_INT(KrxSendAds, krx_sendads, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Send occasional ads")
 MACRO_CONFIG_INT(KrxAdInterval, krx_ad_interval, 0, 0, 30, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Client ad interval in minutes (0 = random, 1 to 5 minutes)")
 MACRO_CONFIG_INT(KrxFancyChatFont, krx_fancychatfont, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Fancy chat font")
 MACRO_CONFIG_INT(KrxKillsay, krx_killsay, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Killsay on kill/death")
