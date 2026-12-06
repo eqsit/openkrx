@@ -1,5 +1,11 @@
 # Changes
 
+## v0.1.22
+
+- Default to Vulkan in the Linux and Windows x86-64 packages. Keep OpenGL available.
+- Reduce map and tuning copies in synchronous Avoid, Pilot, AutoEdge, and weapon prediction. Keep candidate order.
+- Validate both TAS tracks concurrently during Remove Useless and avoid waiting for a queued task to start.
+
 ## v0.1.20
 
 - Enable client ads in chat by default. Keep the saved switch value and the automatic 1–5 minute interval.

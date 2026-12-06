@@ -118,28 +118,26 @@ public:
 	{
 		if(m_Claimed.exchange(true, std::memory_order_acq_rel))
 			return;
-		// Each worker owns mutable collision layers and tuning. In particular,
-		// laser bounce probes may temporarily edit collision tiles, so sharing
-		// the live map forced the previous implementation onto one thread.
-		auto pCollision = m_Context.m_pWorld->Collision()->CreateIsolatedCopy();
-		std::array<CTuningParams, 256> aTuning;
-		std::copy_n(m_Context.m_pWorld->TuningList(), aTuning.size(), aTuning.begin());
-		CGameWorld Source;
-		Source.CopyWorldIsolated(m_Context.m_pWorld);
-		Source.RebindCollision(pCollision.get());
-		Source.RebindTuning(aTuning.data());
-		auto Context = m_Context;
-		Context.m_pWorld = &Source;
-		const auto *pLocal = Source.GetCharacterById(Context.m_Id);
-		std::random_device Seed;
-		for(int Index = m_Begin; Index < m_End; ++Index)
 		{
-			std::mt19937 Random(Seed());
-			auto &Candidate = m_vPopulation[Index];
-			Candidate.m_vInputs = m_Context.m_Edge ?
-				CMovementSequenceSearch::GenerateEdge(Random, m_Base, pLocal->m_Pos, pLocal->Core()->m_Vel, m_Context.m_Target, m_Depth) :
-				CMovementSequenceSearch::GeneratePilot(Random, m_Base, m_Context, pLocal->m_Pos, pLocal->Core()->m_Vel, m_Depth, (float)Index < (float)m_vPopulation.size() * 0.5f);
-			Candidate.m_Score = CMovementSequenceSearch::Evaluate(Context, Candidate.m_vInputs);
+			// The caller waits before changing the source map. The worker
+			// detaches any layer it needs to write.
+			auto pCollision = m_Context.m_pWorld->Collision()->CreateSynchronousPredictionCopy();
+			CGameWorld Source;
+			Source.CopyWorldIsolated(m_Context.m_pWorld);
+			Source.RebindCollision(pCollision.get());
+			auto Context = m_Context;
+			Context.m_pWorld = &Source;
+			const auto *pLocal = Source.GetCharacterById(Context.m_Id);
+			std::random_device Seed;
+			for(int Index = m_Begin; Index < m_End; ++Index)
+			{
+				std::mt19937 Random(Seed());
+				auto &Candidate = m_vPopulation[Index];
+				Candidate.m_vInputs = m_Context.m_Edge ?
+					CMovementSequenceSearch::GenerateEdge(Random, m_Base, pLocal->m_Pos, pLocal->Core()->m_Vel, m_Context.m_Target, m_Depth) :
+					CMovementSequenceSearch::GeneratePilot(Random, m_Base, m_Context, pLocal->m_Pos, pLocal->Core()->m_Vel, m_Depth, (float)Index < (float)m_vPopulation.size() * 0.5f);
+				Candidate.m_Score = CMovementSequenceSearch::Evaluate(Context, Candidate.m_vInputs);
+			}
 		}
 		m_Completed.set_value();
 	}

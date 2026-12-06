@@ -37,6 +37,9 @@ class CCollision
 public:
 	// Fent's background physics must never borrow the live writable tile grid.
 	std::unique_ptr<CCollision> CreateIsolatedCopy() const;
+	// Source layers must stay alive and unchanged until these workers finish.
+	// Game tiles and doors detach on the first write.
+	std::unique_ptr<CCollision> CreateSynchronousPredictionCopy() const;
 	CCollision();
 	~CCollision();
 
@@ -136,20 +139,22 @@ public:
 	 * @return The coordinates of the teleporter in the map
 	 *         or (-1, -1) if not found
 	 */
-	vec2 TeleAllGet(int Number, size_t Offset);
+	vec2 TeleAllGet(int Number, size_t Offset) const;
 
 	/**
 	 * @param Number is the teleporter number (one less than what is shown in game)
 	 * @return The amount of occurrences of that teleporter across all types (in, out, checkpoint)
 	 */
-	size_t TeleAllSize(int Number);
+	size_t TeleAllSize(int Number) const;
 
-	const std::vector<vec2> &TeleIns(int Number) { return m_TeleIns[Number]; }
-	const std::vector<vec2> &TeleOuts(int Number) { return m_TeleOuts[Number]; }
-	const std::vector<vec2> &TeleCheckOuts(int Number) { return m_TeleCheckOuts[Number]; }
-	const std::vector<vec2> &TeleOthers(int Number) { return m_TeleOthers[Number]; }
+	const std::vector<vec2> &TeleIns(int Number) const { return TelePositions(&CTelePositions::m_TeleIns, Number); }
+	const std::vector<vec2> &TeleOuts(int Number) const { return TelePositions(&CTelePositions::m_TeleOuts, Number); }
+	const std::vector<vec2> &TeleCheckOuts(int Number) const { return TelePositions(&CTelePositions::m_TeleCheckOuts, Number); }
+	const std::vector<vec2> &TeleOthers(int Number) const { return TelePositions(&CTelePositions::m_TeleOthers, Number); }
 
 private:
+	void DetachPredictionDoors();
+
 	CLayers *m_pLayers;
 
 	int m_Width;
@@ -168,16 +173,20 @@ private:
 	CSwitchTile *m_pSwitch;
 	CTuneTile *m_pTune;
 	CDoorTile *m_pDoor;
+	std::shared_ptr<CDoorTile[]> m_pDoorOwner;
+	bool m_BorrowedPredictionTiles = false;
+	bool m_BorrowedPredictionDoors = false;
 
-	// TILE_TELEIN
-	std::map<int, std::vector<vec2>> m_TeleIns;
-	// TILE_TELEOUT
-	std::map<int, std::vector<vec2>> m_TeleOuts;
-	// TILE_TELECHECKOUT
-	std::map<int, std::vector<vec2>> m_TeleCheckOuts;
-	// TILE_TELEINEVIL, TILE_TELECHECK, TILE_TELECHECKIN, TILE_TELECHECKINEVIL, TILE_TELEINHOOK
-	std::map<int, std::vector<vec2>> m_TeleOthers;
-	bool m_HasHookTeleIns;
+	using CTeleMap = std::map<int, std::vector<vec2>>;
+	struct CTelePositions
+	{
+		CTeleMap m_TeleIns, m_TeleOuts, m_TeleCheckOuts, m_TeleOthers;
+	};
+
+	// Populated once at map load and shared with prediction snapshots.
+	std::shared_ptr<const CTelePositions> m_pTelePositions;
+	const std::vector<vec2> &TelePositions(CTeleMap CTelePositions::*pGroup, int Number) const;
+	bool m_HasHookTeleIns = false;
 };
 
 void ThroughOffset(vec2 Pos0, vec2 Pos1, int *pOffsetX, int *pOffsetY);

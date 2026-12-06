@@ -239,7 +239,7 @@ namespace OpenKrx
 			return false;
 		}
 		CReplay Edited = m_Replay;
-		if(!RemoveReplayUselessMoves(Edited, *m_pInitialWorld, m_aIds))
+		if(!RemoveReplayUselessMoves(Edited, *m_pInitialWorld, m_aIds, GameClient()->KrxEngine()))
 		{
 			Message("TAS: Could not remove useless moves. Replay unchanged.");
 			return false;

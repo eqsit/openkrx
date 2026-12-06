@@ -5,7 +5,6 @@
 
 #include <game/client/prediction/gameworld.h>
 
-#include <array>
 #include <memory>
 
 class CCollision;
@@ -58,7 +57,6 @@ public:
 private:
 	// Declared before world so its entities are destroyed before these owners.
 	std::shared_ptr<CCollision> m_pJobCollision;
-	std::shared_ptr<std::array<CTuningParams, 256>> m_pJobTuning;
 	CGameWorld m_World;
 	CCharacter *m_pLocal = nullptr;
 	int m_LocalClientId = -1;

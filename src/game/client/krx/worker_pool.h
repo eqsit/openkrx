@@ -4,6 +4,7 @@
 #include <engine/engine.h>
 #include <engine/shared/jobs.h>
 
+#include <atomic>
 #include <future>
 #include <functional>
 #include <mutex>
@@ -45,15 +46,19 @@ class CWorkerTask final : public IJob
 {
 	std::function<void()> m_Function;
 	std::promise<void> m_Completed;
-	void Run() override
-	{
-		m_Function();
-		m_Completed.set_value();
-	}
+	std::atomic<bool> m_Claimed{false};
+	void Run() override { RunInline(); }
 
 public:
 	explicit CWorkerTask(std::function<void()> Function) : m_Function(std::move(Function)) { Abortable(false); }
 	std::future<void> Result() { return m_Completed.get_future(); }
+	void RunInline()
+	{
+		if(m_Claimed.exchange(true, std::memory_order_acq_rel))
+			return;
+		m_Function();
+		m_Completed.set_value();
+	}
 	static std::future<void> Submit(IEngine *pEngine, std::function<void()> Function)
 	{
 		auto Job = std::make_shared<CWorkerTask>(std::move(Function));

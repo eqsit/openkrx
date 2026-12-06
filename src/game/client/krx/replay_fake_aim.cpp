@@ -87,7 +87,7 @@ namespace OpenKrx
 		return !Replay.m_aFrames[0].empty() && ValidateSuffix(Replay, Initial, aIds, 0, true);
 	}
 
-	bool RemoveReplayUselessMoves(CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds)
+	bool RemoveReplayUselessMoves(CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds, IEngine *pEngine)
 	{
 		if(Replay.m_aFrames[0].empty() || !ValidateSuffix(Replay, Initial, aIds, 0))
 			return false;
@@ -101,18 +101,48 @@ namespace OpenKrx
 			const size_t End = std::max(Edited.m_aFrames[0].size(), Edited.m_aFrames[1].size());
 			for(size_t Frame = 0; Frame < End; ++Frame)
 			{
-				for(auto &vTrack : Edited.m_aFrames)
+				CFrameEdits aEdits;
+				for(int Track = 0; Track < 2; ++Track)
 				{
-					if(Frame >= vTrack.size())
-						continue;
-					int &Field = vTrack[Frame].m_Input.*pField;
-					if(Field == 0)
-						continue;
-					const int Previous = Field;
-					Field = 0;
-					if(!ValidateSuffix(Edited, World, aIds, Frame))
-						Field = Previous;
+					const auto &vFrames = Edited.m_aFrames[Track];
+					if(Frame < vFrames.size() && vFrames[Frame].m_Input.*pField != 0)
+					{
+						aEdits[Track] = vFrames[Frame].m_Input;
+						(*aEdits[Track]).*pField = 0;
+					}
 				}
+
+				if(aEdits[0] && aEdits[1] && pEngine && pEngine->JobThreadCount() > 1)
+				{
+					bool FirstOk = false;
+					auto pFirstJob = std::make_shared<CWorkerTask>([&] {
+						auto pCollision = World.Collision()->CreateSynchronousPredictionCopy();
+						FirstOk = ValidateSuffix(Edited, World, aIds, Frame, false, {aEdits[0], std::nullopt}, pCollision.get());
+					});
+					auto FirstJob = pFirstJob->Result();
+					pEngine->AddJob(pFirstJob);
+					// Test the pair concurrently with Track 0. If Track 0
+					// fails, validate Track 1 alone before committing it.
+					auto pCollision = World.Collision()->CreateSynchronousPredictionCopy();
+					const bool PairOk = ValidateSuffix(Edited, World, aIds, Frame, false, aEdits, pCollision.get());
+					// Finish on this thread if the pool has not picked up the job.
+					pFirstJob->RunInline();
+					FirstJob.get();
+					if(!FirstOk)
+						aEdits[0].reset();
+					if(!(FirstOk ? PairOk : ValidateSuffix(Edited, World, aIds, Frame, false, aEdits)))
+						aEdits[1].reset();
+				}
+				else
+				{
+					if(aEdits[0] && !ValidateSuffix(Edited, World, aIds, Frame, false, {aEdits[0], std::nullopt}))
+						aEdits[0].reset();
+					if(aEdits[1] && !ValidateSuffix(Edited, World, aIds, Frame, false, aEdits))
+						aEdits[1].reset();
+				}
+				for(int Track = 0; Track < 2; ++Track)
+					if(aEdits[Track])
+						Edited.m_aFrames[Track][Frame].m_Input = *aEdits[Track];
 				Tick(World, aIds, Edited, Frame);
 			}
 		}

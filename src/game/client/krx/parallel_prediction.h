@@ -7,7 +7,6 @@
 #include <game/collision.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <functional>
 #include <future>
@@ -15,7 +14,7 @@
 #include <vector>
 namespace OpenKrx
 {
-	// Each range uses its own mutable map/tuning; outputs belong to distinct indices.
+	// Each range shares read-only tuning and writes distinct results.
 	class CPredictionRangeJob final : public IJob
 	{
 		const CGameWorld &m_Source;
@@ -32,15 +31,14 @@ namespace OpenKrx
 		{
 			if(m_Claimed.exchange(true, std::memory_order_acq_rel))
 				return;
-			auto Collision = m_Source.Collision()->CreateIsolatedCopy();
-			std::array<CTuningParams, 256> Tuning;
-			std::copy_n(m_Source.TuningList(), Tuning.size(), Tuning.begin());
-			CGameWorld World;
-			World.CopyWorldIsolated(&m_Source);
-			World.RebindCollision(Collision.get());
-			World.RebindTuning(Tuning.data());
-			for(int I = m_Begin; I < m_End; ++I)
-				m_Evaluate(World, I);
+			{
+				auto Collision = m_Source.Collision()->CreateSynchronousPredictionCopy();
+				CGameWorld World;
+				World.CopyWorldIsolated(&m_Source);
+				World.RebindCollision(Collision.get());
+				for(int I = m_Begin; I < m_End; ++I)
+					m_Evaluate(World, I);
+			}
 			m_Completed.set_value();
 		}
 	};

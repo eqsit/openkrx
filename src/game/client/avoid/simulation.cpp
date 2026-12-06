@@ -11,7 +11,6 @@
 #include <game/mapitems.h>
 
 #include <atomic>
-#include <chrono>
 #include <future>
 
 namespace OpenKrx
@@ -21,9 +20,10 @@ namespace OpenKrx
 		class CGreedyCandidateJob final : public IJob
 		{
 			const CGameWorldSimulation &m_World;
-			CNetObj_PlayerInput m_Input;
-			int m_CheckTicks;
-			std::promise<CBlatantPlan> m_Result;
+			const std::vector<CNetObj_PlayerInput> &m_vInputs;
+			std::vector<CBlatantPlan> &m_vResults;
+			int m_Begin, m_End, m_CheckTicks;
+			std::promise<void> m_Completed;
 			std::atomic<bool> m_Claimed{false};
 
 			void Run() override
@@ -32,12 +32,13 @@ namespace OpenKrx
 			}
 
 		public:
-			CGreedyCandidateJob(const CGameWorldSimulation &World, CNetObj_PlayerInput Input, int CheckTicks) :
-				m_World(World), m_Input(Input), m_CheckTicks(CheckTicks)
+			CGreedyCandidateJob(const CGameWorldSimulation &World, const std::vector<CNetObj_PlayerInput> &vInputs,
+				std::vector<CBlatantPlan> &vResults, int Begin, int End, int CheckTicks) :
+				m_World(World), m_vInputs(vInputs), m_vResults(vResults), m_Begin(Begin), m_End(End), m_CheckTicks(CheckTicks)
 			{
 				Abortable(false);
 			}
-			std::future<CBlatantPlan> Result() { return m_Result.get_future(); }
+			std::future<void> Result() { return m_Completed.get_future(); }
 			void RunInline()
 			{
 				// A queued job may be claimed by the input thread when the shared
@@ -45,8 +46,9 @@ namespace OpenKrx
 				// without ever dereferencing the (possibly already destroyed) world.
 				if(m_Claimed.exchange(true, std::memory_order_acq_rel))
 					return;
-				auto pPrivateWorld = m_World.CloneForJob();
-				m_Result.set_value(CBlatantPlanner::Greedy(*pPrivateWorld, m_Input, m_CheckTicks));
+				for(int Index = m_Begin; Index < m_End; ++Index)
+					m_vResults[Index] = CBlatantPlanner::Greedy(*m_World.CloneForJob(), m_vInputs[Index], m_CheckTicks);
+				m_Completed.set_value();
 			}
 		};
 	}
@@ -64,33 +66,33 @@ namespace OpenKrx
 
 	std::vector<CBlatantPlan> CGameWorldSimulation::SearchCandidates(const std::vector<CNetObj_PlayerInput> &vInputs, int CheckTicks) const
 	{
-		// Every job owns collision/tuning, including worlds that spawn lasers.
+		// Each candidate isolates collision writes and shares read-only tuning.
 		if(!m_pJobEngine || m_pJobEngine->JobThreadCount() <= 0 || vInputs.size() < 2)
 			return IBlatantSimulation::SearchCandidates(vInputs, CheckTicks);
 
-		// 0x1402d30b0 waits for all independent greedy jobs, then selects by input
-		// index. Futures are stored in that order, never by completion time.
-		std::vector<std::future<CBlatantPlan>> vPending;
+		// 32eb50 partitions candidates over the pool and collects results in
+		// candidate order. Each job writes a disjoint range.
+		const int Count = static_cast<int>(vInputs.size());
+		const int Workers = std::min(Count, m_pJobEngine->JobThreadCount());
+		std::vector<CBlatantPlan> vResults(Count);
+		std::vector<std::future<void>> vPending;
 		std::vector<std::shared_ptr<CGreedyCandidateJob>> vJobs;
-		vPending.reserve(vInputs.size());
-		vJobs.reserve(vInputs.size());
-		for(const auto &Input : vInputs)
+		vPending.reserve(Workers);
+		vJobs.reserve(Workers);
+		int Begin = 0;
+		for(int Worker = 0; Worker < Workers; ++Worker)
 		{
-			auto pJob = std::make_shared<CGreedyCandidateJob>(*this, Input, CheckTicks);
+			const int End = Begin + Count / Workers + (Worker < Count % Workers);
+			auto pJob = std::make_shared<CGreedyCandidateJob>(*this, vInputs, vResults, Begin, End, CheckTicks);
 			vPending.push_back(pJob->Result());
 			vJobs.push_back(pJob);
 			m_pJobEngine->AddJob(std::move(pJob));
+			Begin = End;
 		}
-		for(size_t Index = 0; Index < vPending.size(); ++Index)
-		{
-			if(vPending[Index].wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-				vJobs[Index]->RunInline();
-			vPending[Index].wait();
-		}
-		std::vector<CBlatantPlan> vResults;
-		vResults.reserve(vPending.size());
-		for(auto &Pending : vPending)
-			vResults.push_back(Pending.get());
+		for(auto &pJob : vJobs)
+			pJob->RunInline();
+		for(auto &Result : vPending)
+			Result.get();
 		return vResults;
 	}
 
@@ -99,7 +101,6 @@ namespace OpenKrx
 		auto pResult = std::make_unique<CGameWorldSimulation>();
 		pResult->CopyFrom(m_World, m_LocalClientId);
 		pResult->m_pJobCollision = m_pJobCollision;
-		pResult->m_pJobTuning = m_pJobTuning;
 		pResult->m_pGameClient = m_pGameClient;
 		pResult->m_pJobEngine = m_pJobEngine;
 		pResult->m_LimitAutomaticFire = m_LimitAutomaticFire;
@@ -111,11 +112,8 @@ namespace OpenKrx
 	std::unique_ptr<CGameWorldSimulation> CGameWorldSimulation::CloneForJob() const
 	{
 		auto pResult = std::unique_ptr<CGameWorldSimulation>(static_cast<CGameWorldSimulation *>(Clone().release()));
-		pResult->m_pJobCollision = m_World.Collision()->CreateIsolatedCopy();
-		pResult->m_pJobTuning = std::make_shared<std::array<CTuningParams, 256>>();
-		std::copy_n(m_World.TuningList(), 256, pResult->m_pJobTuning->begin());
+		pResult->m_pJobCollision = m_World.Collision()->CreateSynchronousPredictionCopy();
 		pResult->m_World.RebindCollision(pResult->m_pJobCollision.get());
-		pResult->m_World.RebindTuning(pResult->m_pJobTuning->data());
 		return pResult;
 	}
 
