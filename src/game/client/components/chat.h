@@ -175,6 +175,7 @@ public:
 	void RegisterCommand(const char *pName, const char *pParams, const char *pHelpText);
 	void UnregisterCommand(const char *pName);
 	void Echo(const char *pString);
+	bool HandleKrxLocalCommand(const char *pLine);
 
 	void OnWindowResize() override;
 	void OnConsoleInit() override;

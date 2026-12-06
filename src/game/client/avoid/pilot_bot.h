@@ -56,7 +56,6 @@ class CPilotBot
 	int m_ClientId = -1;
 	int m_Slot = -1;
 	int m_Mode = -1;
-	int m_FollowId = -1;
 	int m_FollowState = 0;
 	int m_StationaryTicks = 0;
 	int m_ReuseTicks = 0;

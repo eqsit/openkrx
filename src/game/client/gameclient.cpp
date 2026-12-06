@@ -551,6 +551,12 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 		return 0;
 	}
 
+	if(g_Config.m_KrxRecordReplay || g_Config.m_KrxLoadReplay)
+	{
+		mem_copy(pData, &m_DummyInput, sizeof(m_DummyInput));
+		return sizeof(m_DummyInput);
+	}
+
 	if(!g_Config.m_ClDummyHammer)
 	{
 		if(m_DummyFire != 0)

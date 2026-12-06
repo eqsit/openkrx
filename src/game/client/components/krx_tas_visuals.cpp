@@ -144,14 +144,22 @@ namespace OpenKrx
 		const ColorRGBA Color = PathColor(Packed);
 		const size_t Begin = Segmented ? std::min((size_t)std::max(0, m_PlaybackTick), vFrames.size() - 1) : 0;
 		const size_t End = Segmented ? std::min(vFrames.size() - 1, Begin + 50) : vFrames.size();
+		auto Screen = Graphics()->GetScreen();
+		Screen.Expand(3.0f, 3.0f);
 		for(size_t I = Begin; I < End; ++I)
+		{
+			const vec2 Position = vFrames[I].m_Position;
 			if(Mode == 0)
-				Line(vFrames[Segmented ? I : I ? I - 1 :
-								 0]
-						.m_Position,
-					vFrames[Segmented ? I + 1 : I].m_Position, Color);
-			else
-				Circle(vFrames[I].m_Position, 2.5f, Color);
+			{
+				const vec2 Other = vFrames[Segmented ? I + 1 : I > 0 ? I - 1 : I].m_Position;
+				if(Segmented ||
+					(std::max(Position.x, Other.x) >= Screen.m_TopLeft.x && std::min(Position.x, Other.x) <= Screen.m_BottomRight.x &&
+						std::max(Position.y, Other.y) >= Screen.m_TopLeft.y && std::min(Position.y, Other.y) <= Screen.m_BottomRight.y))
+					Line(Segmented ? Position : Other, Segmented ? Other : Position, Color);
+			}
+			else if(Segmented || Screen.Inside(Position))
+				Circle(Position, 2.5f, Color);
+		}
 	}
 
 	void CKrxTas::RenderPrediction()

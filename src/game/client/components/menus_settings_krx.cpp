@@ -199,8 +199,8 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 
 	if(g_Config.m_KrxMenuTab == 0)
 	{
-		const float MainHeight = (g_Config.m_KrxAimbotTargetGlow ? 240.0f : 185.0f) + (g_Config.m_KrxAimbotAdvancedSettings ? 40.0f : 0.0f);
-		if(Card(Left, MainHeight, "Main"))
+		const float MainHeight = (g_Config.m_KrxAimbotTargetGlow ? 240.0f : 185.0f) + (g_Config.m_KrxAimbotAdvancedSettings ? 80.0f : 0.0f);
+		if(Card(Left, MainHeight, "Main", "https://krxclient.gitbook.io/docs/features/aimbot"))
 		{
 			Check(g_Config.m_KrxAimbot, "Enable");
 			Check(g_Config.m_KrxAimbotDrawFov, "Draw FOV");
@@ -218,6 +218,8 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			{
 				Slider(g_Config.m_KrxAimbotMinShootLength, "Min Shoot Delay", 1, 10, true);
 				Slider(g_Config.m_KrxAimbotMaxShootLength, "Max Shoot Delay", 1, 10, true);
+				Slider(g_Config.m_KrxAimbotShotPercentage, "Shot Chance (%)", 1, 100, true);
+				Check(g_Config.m_KrxAimbotAutoHookKey, "Auto Hook", true);
 			}
 		}
 		if(Card(Left, 110.0f, "Hotkeys"))
@@ -261,12 +263,17 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 	}
 	else if(g_Config.m_KrxMenuTab == 1)
 	{
-		if(Card(Left, 205.0f + 20.0f * g_Config.m_KrxQuickStop, "Bots", "https://krxclient.gitbook.io/docs/features/misc"))
+		if(Card(Left, 205.0f + 20.0f * (g_Config.m_KrxQuickStop + g_Config.m_KrxAutoJumpSave), "Bots", "https://krxclient.gitbook.io/docs/features/misc"))
 		{
 			Check(g_Config.m_KrxMoonwalk, "Moonwalk");
 			Check(g_Config.m_KrxAutoFire, "Auto Fire");
 			Check(g_Config.m_KrxAutoRehook, "Auto Rehook");
 			Check(g_Config.m_KrxAutoJumpSave, "Auto jump save", false, "Automatically jumps when it can save you");
+			if(g_Config.m_KrxAutoJumpSave)
+			{
+				const char *apModes[] = {Localize("Immediate danger"), Localize("Predictive"), Localize("Mostly vertical")};
+				Choice(g_Config.m_KrxAutoJumpSaveMode, "Jump mode", apModes, std::size(apModes), 13, true);
+			}
 			Check(g_Config.m_KrxGrenadeSaver, "Auto grenade save", false, "Automatically shoots a grenade to try and save you");
 			Check(g_Config.m_KrxQuickStop, "Quick Stop");
 			if(g_Config.m_KrxQuickStop)
@@ -737,7 +744,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			}
 			if(g_Config.m_AvoidAgentType == 1)
 			{
-				if(Card(Left, 105, "Settings"))
+				if(Card(Left, 105, "Settings", "https://krxclient.gitbook.io/docs/ultimate-features/avoid/legit"))
 				{
 					LogSlider(g_Config.m_AvoidLegitCheckTicks, "Check ticks", 1, 50);
 					Check(g_Config.m_AvoidLegitHook, "Hook");
@@ -933,7 +940,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 		const auto &Files = GameClient()->m_Tas.ReplayFiles();
 		const bool HasLegacy = std::any_of(Files.begin(), Files.end(), [](const auto &Name) { return str_endswith(Name.c_str(), ".json"); });
 		const bool ShowReplayInfo = !Replay.m_Author.empty() && !Replay.m_aFrames[0].empty() && GameClient()->m_Tas.FinishTicks() != 0;
-		if(Card(Right, (ShowReplayInfo ? 175 : 115) + (HasLegacy ? 25 : 0), "Replay"))
+		if(Card(Right, (ShowReplayInfo ? 200 : 140) + (HasLegacy ? 25 : 0), "Replay"))
 		{
 			// 263510: popup browser, immediate children, activation opens a
 			// directory or loads a replay. Keep its list stable across frames.
@@ -1067,6 +1074,9 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			if(DoButton_Menu(&s_GetTime, Localize("Get replay time"), 0, &GetTime))
 				GameClient()->m_Tas.GetReplayTime();
 			Body.HSplitTop(5, nullptr, &Body);
+			if(Action("Remove Useless", 15))
+				GameClient()->m_Tas.RemoveUselessMoves();
+			Body.HSplitTop(5, nullptr, &Body);
 			if(Action("Save replay", 7, ColorRGBA(.5f, .5f, 0, .5f)))
 				m_Popup = POPUP_SAVE_KRX_REPLAY;
 			if(HasLegacy)
@@ -1174,7 +1184,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			Body.HSplitTop(2.0f, nullptr, &Body);
 			Key(10, "Laser Unfreeze Bot:", "toggle krx_unfreezebot 1 0");
 		}
-		if(Card(Right, g_Config.m_KrxPredictionAdvancedSettings ? 225.0f : 125.0f, "Settings"))
+		if(Card(Right, g_Config.m_KrxPredictionAdvancedSettings ? 245.0f : 145.0f, "Settings", "https://krxclient.gitbook.io/docs/features/settings"))
 		{
 			Check(g_Config.m_KrxPredictionTeleports, "Teleport prediction", false, "Enables global teleport support, when disabled teles are treated like freeze");
 			Check(g_Config.m_KrxPredictionAdvancedSettings, "Advanced settings", false, "Shows advanced prediction settings");
@@ -1187,6 +1197,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 				LogSlider(g_Config.m_ClPredictionMargin, "Prediction margin", 20, 300, false, "Minimum 20 margin is required for bots to work properly");
 			}
 			LogSlider(g_Config.m_KrxBalanceBotOffset, "Balance Bot Offset", 1, 10);
+			Check(g_Config.m_KrxHookNearestCollision, "Aim at nearest hookable surface");
 			LogSlider(g_Config.m_KrxHookNearestFov, "Hook Nearest Fov", 1, 360);
 		}
 		static int s_InitialRpcId = g_Config.m_KrxDiscordRpcId;

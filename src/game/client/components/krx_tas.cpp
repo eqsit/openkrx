@@ -145,6 +145,7 @@ namespace OpenKrx
 		Console()->Register("krx_clearreplay", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUser) { static_cast<CKrxTas *>(pUser)->ClearReplay(); }, this, "Clear current TAS replay");
 		Console()->Register("krx_deletereplay", "s[name]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUser) { static_cast<CKrxTas *>(pUser)->DeleteReplay(pResult->GetString(0)); }, this, "Delete selected local replay");
 		Console()->Register("krx_validatereplay", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUser) { static_cast<CKrxTas *>(pUser)->ValidateReplay(); }, this, "Validate replay positions with prediction physics");
+		Console()->Register("krx_removeuseless", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUser) { static_cast<CKrxTas *>(pUser)->RemoveUselessMoves(); }, this, "Remove unnecessary hook and jump inputs from the current TAS replay");
 		Console()->Register("krx_tasaddfakeaim", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUser) { static_cast<CKrxTas *>(pUser)->AddFakeAim(); }, this, "Add fake aim to current replay");
 		Console()->Register("krx_getreplaytime", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUser) { static_cast<CKrxTas *>(pUser)->GetReplayTime(); }, this, "Compute race finish time of current replay");
 		Console()->Register("krx_convertreplays", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUser) { static_cast<CKrxTas *>(pUser)->ConvertLegacyReplays(); }, this, "Convert legacy JSON replays to TAS");
@@ -229,6 +230,64 @@ namespace OpenKrx
 		m_vSnapshotBytes.push_back(Used + SnapshotBytes(*m_pWorld));
 	}
 
+	bool CKrxTas::RemoveUselessMoves()
+	{
+		if(!m_pInitialWorld || m_Replay.m_aFrames[0].empty() || g_Config.m_KrxLoadReplay ||
+			(g_Config.m_KrxRecordReplay && !g_Config.m_KrxTasPause))
+		{
+			Message("TAS: Pause recording or load a valid replay on its map first.");
+			return false;
+		}
+		CReplay Edited = m_Replay;
+		if(!RemoveReplayUselessMoves(Edited, *m_pInitialWorld, m_aIds))
+		{
+			Message("TAS: Could not remove useless moves. Replay unchanged.");
+			return false;
+		}
+
+		// Replaying the edited inputs also refreshes their hook and jump
+		// state in the rewind snapshots, even when positions are identical.
+		auto pPrevious = std::move(m_pPreviousWorld);
+		auto pCurrent = std::move(m_pWorld);
+		auto vWorlds = std::move(m_vWorlds);
+		auto vSnapshotBytes = std::move(m_vSnapshotBytes);
+		const int OldStart = m_StartTick, OldFinish = m_FinishTick, OldDuration = m_ReplayFinishTicks;
+		m_StartTick = m_FinishTick = m_ReplayFinishTicks = 0;
+		m_pWorld = std::make_unique<CGameWorld>();
+		m_pPreviousWorld = std::make_unique<CGameWorld>();
+		m_pWorld->CopyWorldIsolated(m_pInitialWorld.get());
+		const size_t End = std::max(Edited.m_aFrames[0].size(), Edited.m_aFrames[1].size());
+		for(size_t Frame = 0; Frame < End; ++Frame)
+		{
+			std::array<CNetObj_PlayerInput, 2> aInputs{};
+			unsigned Mask = 0;
+			for(int Track = 0; Track < 2; ++Track)
+				if(Frame < Edited.m_aFrames[Track].size())
+				{
+					const int Slot = m_aReplayInputSlots[Track];
+					aInputs[Slot] = Edited.m_aFrames[Track][Frame].m_Input;
+					Mask |= 1U << Slot;
+				}
+			Step(aInputs, false, false, 2, Mask);
+			if(!HasSnapshotRoom())
+			{
+				m_pWorld = std::move(pCurrent);
+				m_pPreviousWorld = std::move(pPrevious);
+				m_vWorlds = std::move(vWorlds);
+				m_vSnapshotBytes = std::move(vSnapshotBytes);
+				m_StartTick = OldStart;
+				m_FinishTick = OldFinish;
+				m_ReplayFinishTicks = OldDuration;
+				Message("TAS: Could not rebuild rewind snapshots. Replay unchanged.");
+				return false;
+			}
+			StoreSnapshot();
+		}
+		m_Replay = std::move(Edited);
+		Message("TAS: Removed useless moves.");
+		return true;
+	}
+
 	void CKrxTas::ClearSnapshots()
 	{
 		m_vWorlds.clear();
@@ -283,7 +342,8 @@ namespace OpenKrx
 				char aMessage[128];
 				const float Seconds = m_ReplayFinishTicks / 50.0f;
 				str_format(aMessage, sizeof(aMessage), "TAS: Finished in %d minute(s) %5.2f second(s).", (int)Seconds / 60, std::fmod(Seconds, 60.0f));
-				Message(aMessage);
+				if(Record || Events)
+					Message(aMessage);
 			}
 		}
 		if(Record)
@@ -375,6 +435,8 @@ namespace OpenKrx
 				return false;
 			if(!m_WasRecording)
 				m_NetworkBefore = Controls.m_aInputData[Slot];
+			if(!m_WasRecording && !g_Config.m_KrxTasRespawn)
+				GameClient()->m_Chat.SendChat(0, "/showall 1");
 			ClearReplay();
 			// Both reset entry points pass prediction=true in the original.
 			InitializeWorld(GameClient()->m_GameWorld, true);
@@ -400,10 +462,7 @@ namespace OpenKrx
 			Forward(g_Config.m_KrxTickControlTicks);
 			m_ForwardHeld = true;
 		}
-		if(g_Config.m_KrxTasRewind && (!m_RewindHeld || !g_Config.m_KrxTickControlStep))
-			Rewind(g_Config.m_KrxTickControlTicks);
-		m_RewindHeld = g_Config.m_KrxTasRewind != 0;
-		if(g_Config.m_KrxTasAutoForward && !m_RewindHeld)
+		if(g_Config.m_KrxTasAutoForward && !g_Config.m_KrxTasRewind)
 		{
 			auto *pCharacter = m_pWorld->GetCharacterById(GameClient()->m_aLocalIds[Slot]);
 			if(pCharacter && pCharacter->m_FreezeTime > 0)
@@ -429,13 +488,17 @@ namespace OpenKrx
 						break;
 					}
 				}
-				if(Ticks > 0 && (!m_ForwardHeld || !g_Config.m_KrxTickControlStep))
+				g_Config.m_KrxTasForward = 0;
+				if(!m_ForwardHeld || !g_Config.m_KrxTickControlStep)
 				{
 					Forward(Ticks);
 					m_ForwardHeld = true;
 				}
 			}
 		}
+		if(g_Config.m_KrxTasRewind && (!m_RewindHeld || !g_Config.m_KrxTickControlStep))
+			Rewind(g_Config.m_KrxTickControlTicks);
+		m_RewindHeld = g_Config.m_KrxTasRewind != 0;
 		AutoRewind();
 		const int64_t Now = time_get_nanoseconds().count();
 		const bool Due = g_Config.m_KrxTasTps == 50 || (Now - m_LastStep) / 1000000 >= (int)(1000.0f / g_Config.m_KrxTasTps);
@@ -831,33 +894,16 @@ namespace OpenKrx
 		if(m_Replay.m_aFrames[0].empty())
 			return false;
 		CGameWorld Probe;
-		Probe.CopyWorldIsolated(Active() ? m_pWorld.get() : &GameClient()->m_GameWorld);
-		Probe.m_WorldConfig.m_KrxPrediction = true;
-		for(size_t I = 0; I < m_Replay.m_aFrames[0].size(); ++I)
+		const CGameWorld *pInitial = m_pInitialWorld.get();
+		if(!pInitial)
 		{
-			for(int Slot = 0; Slot < 2; ++Slot)
-				if(I < m_Replay.m_aFrames[Slot].size())
-					if(auto *pCharacter = Probe.GetCharacterById(m_aIds[Slot]))
-						pCharacter->OnDirectInput(&m_Replay.m_aFrames[Slot][I].m_Input);
-			++Probe.m_GameTick;
-			for(int Slot = 0; Slot < 2; ++Slot)
-				if(I < m_Replay.m_aFrames[Slot].size())
-					if(auto *pCharacter = Probe.GetCharacterById(m_aIds[Slot]))
-						pCharacter->OnPredictedInput(&m_Replay.m_aFrames[Slot][I].m_Input);
-			Probe.Tick();
-			for(int Slot = 0; Slot < 2; ++Slot)
-				if(I < m_Replay.m_aFrames[Slot].size())
-				{
-					auto *pCharacter = Probe.GetCharacterById(m_aIds[Slot]);
-					if(!pCharacter || pCharacter->Core()->m_Pos != m_Replay.m_aFrames[Slot][I].m_Position)
-					{
-						Message("TAS: Invalid run!");
-						return false;
-					}
-				}
+			Probe.CopyWorldIsolated(&GameClient()->m_GameWorld);
+			SetTasPredictionFlags(Probe);
+			pInitial = &Probe;
 		}
-		Message("TAS: Valid run!");
-		return true;
+		const bool Valid = ValidateReplayPositions(m_Replay, *pInitial, m_aIds);
+		Message(Valid ? "TAS: Valid run!" : "TAS: Invalid run!");
+		return Valid;
 	}
 
 	int CKrxTas::GetReplayTime()

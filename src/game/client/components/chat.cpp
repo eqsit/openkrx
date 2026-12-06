@@ -1410,8 +1410,81 @@ void CChat::EnsureCoherentWidth() const
 
 // ----- send functions -----
 
+bool CChat::HandleKrxLocalCommand(const char *pLine)
+{
+	if(pLine[0] != '!')
+		return false;
+	const auto Match = [pLine](const char *pName) {
+		const char *pArgument = str_startswith_nocase(pLine, pName);
+		if(!pArgument || (*pArgument && pArgument == str_utf8_skip_whitespaces(pArgument)))
+			return static_cast<const char *>(nullptr);
+		return str_utf8_skip_whitespaces(pArgument);
+	};
+	if(Match("!help"))
+	{
+		Echo("Local commands: !skin <player>, !mute <player>, !help");
+		return true;
+	}
+	const char *pName = Match("!skin");
+	const bool Skin = pName != nullptr;
+	if(!Skin)
+		pName = Match("!mute");
+	if(!pName)
+		return false;
+	if(!*pName)
+	{
+		Echo(Skin ? "Usage: !skin <player>" : "Usage: !mute <player>");
+		return true;
+	}
+
+	std::string Name(pName);
+	while(!Name.empty() && (Name.back() == ' ' || Name.back() == '\t'))
+		Name.pop_back();
+	for(auto &Player : GameClient()->m_aClients)
+	{
+		if(!Player.m_Active || str_comp_nocase(Player.m_aName, Name.c_str()) != 0)
+			continue;
+		if(Skin)
+		{
+			if(Client()->IsSixup())
+			{
+				Echo("!skin copies legacy tee skins and requires a 0.6 connection.");
+				return true;
+			}
+			if(g_Config.m_ClDummy)
+			{
+				str_copy(g_Config.m_ClDummySkin, Player.m_aSkinName);
+				g_Config.m_ClDummyUseCustomColor = Player.m_UseCustomColor;
+				g_Config.m_ClDummyColorBody = Player.m_ColorBody;
+				g_Config.m_ClDummyColorFeet = Player.m_ColorFeet;
+				GameClient()->SendDummyInfo(false);
+			}
+			else
+			{
+				str_copy(g_Config.m_ClPlayerSkin, Player.m_aSkinName);
+				g_Config.m_ClPlayerUseCustomColor = Player.m_UseCustomColor;
+				g_Config.m_ClPlayerColorBody = Player.m_ColorBody;
+				g_Config.m_ClPlayerColorFeet = Player.m_ColorFeet;
+				GameClient()->SendInfo(false);
+			}
+			Echo("Copied tee appearance.");
+		}
+		else
+		{
+			Player.m_ChatIgnore = true;
+			Player.m_EmoticonIgnore = true;
+			Echo("Muted player chat and emoticons.");
+		}
+		return true;
+	}
+	Echo("Player not found.");
+	return true;
+}
+
 void CChat::SendChat(int Team, const char *pLine)
 {
+	if(HandleKrxLocalCommand(pLine))
+		return;
 	// don't send empty messages
 	if(*str_utf8_skip_whitespaces(pLine) == '\0')
 		return;

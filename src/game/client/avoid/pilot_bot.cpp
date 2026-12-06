@@ -359,6 +359,7 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 	if(Mode != m_Mode)
 	{
 		m_Mode = Mode;
+		m_FollowState = m_StationaryTicks = 0;
 		m_qPlan.clear();
 		m_ReuseTicks = 0;
 		m_PathTarget.reset();
@@ -384,14 +385,6 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 		m_qPlan.pop_front();
 		--m_ReuseTicks;
 		return m_CachedInput;
-	}
-	if(TargetId != m_FollowId)
-	{
-		m_FollowId = TargetId;
-		m_FollowState = m_StationaryTicks = m_ReuseTicks = 0;
-		m_qPlan.clear();
-		m_PathTarget.reset();
-		pGameClient->m_Tas.ResetFollowPath();
 	}
 	CMovementSequenceSearch::CContext Context;
 	Context.m_pWorld = &World;

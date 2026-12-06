@@ -235,7 +235,14 @@ namespace OpenKrx
 			m_NoFinish = vGoals.empty();
 		}
 		if(vGoals.empty())
+		{
+			if(g_Config.m_KrxFlowFieldBenchmark)
+			{
+				g_Config.m_KrxFlowFieldBenchmark = 0;
+				Message("FlowField: No finish tiles to benchmark.");
+			}
 			return;
+		}
 		m_Goal = vGoals.front();
 		std::vector<unsigned char> vBlocked, vFinishes;
 		PathTiles(vBlocked, vFinishes);
@@ -374,6 +381,23 @@ namespace OpenKrx
 						Graphics()->QuadsDrawTL(&Quad, 1);
 					}
 			Graphics()->QuadsEnd();
+		}
+		if(g_Config.m_KrxTileEditorEnable && m_EditorBrushValid && m_FlowField.Width() > 0 && m_FlowField.Height() > 0)
+		{
+			const int X = std::clamp((int)(m_LastBrush.x / 32.0f), 0, m_FlowField.Width() - 1);
+			const int Y = std::clamp((int)(m_LastBrush.y / 32.0f), 0, m_FlowField.Height() - 1);
+			const vec2 TopLeft(X * 32.0f, Y * 32.0f);
+			const vec2 TopRight = TopLeft + vec2(32, 0);
+			const vec2 BottomLeft = TopLeft + vec2(0, 32);
+			const vec2 BottomRight = TopLeft + vec2(32, 32);
+			const ColorRGBA White(1, 1, 1, 1);
+			Line(TopLeft, TopRight, White, 1);
+			Line(TopRight, BottomRight, White, 1);
+			Line(BottomRight, BottomLeft, White, 1);
+			Line(BottomLeft, TopLeft, White, 1);
+			const auto &Spec = GameClient()->m_Snap.m_SpecInfo;
+			const vec2 Brush = Spec.m_Active ? Spec.m_Position : GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
+			Circle(Brush, 16, White);
 		}
 		if(!m_FlowField.Ready())
 			return;

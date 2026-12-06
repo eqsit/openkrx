@@ -27,12 +27,26 @@ namespace OpenKrx
 		       str_find_nocase(pGameClient->Client()->ServerInfo().m_aGameType, "fng") != nullptr;
 	}
 
+	void ConfigureKrxWeaponPrediction(CGameClient *pGameClient, CGameWorld &World, int ClientId)
+	{
+		World.m_WorldConfig.m_IsFNG = IsKrxFng(pGameClient);
+		World.m_WorldConfig.m_KrxAimLaserReach = pGameClient->m_aTuning[0].m_LaserReach < 2.0f ||
+				pGameClient->m_aTuning[1].m_LaserReach < 2.0f ? 800.0f : 0.0f;
+		if(World.m_WorldConfig.m_IsFNG)
+			if(auto *pCharacter = World.GetCharacterById(ClientId))
+			{
+				auto Core = pCharacter->GetCore();
+				Core.m_HammerHitDisabled = false;
+				pCharacter->SetCore(Core);
+			}
+	}
+
 	namespace
 	{
 		void PrepareRocketWorld(CGameClient *pGameClient, CGameWorld &World)
 		{
 			World.CopyWorldIsolated(&pGameClient->KrxPredictedWorld());
-			World.m_WorldConfig.m_IsFNG = IsKrxFng(pGameClient);
+			ConfigureKrxWeaponPrediction(pGameClient, World, pGameClient->m_aLocalIds[g_Config.m_ClDummy]);
 			World.m_WorldConfig.m_PredictTiles = true;
 			World.m_WorldConfig.m_PredictFreeze = 1;
 			World.m_WorldConfig.m_PredictWeapons = true;

@@ -515,9 +515,7 @@ namespace OpenKrx
 		{
 			World.m_WorldConfig.m_KrxExplosionStrengthValid = true;
 			World.m_WorldConfig.m_KrxExplosionStrength = pGameClient->m_aTuning[Slot].m_ExplosionStrength;
-			World.m_WorldConfig.m_IsFNG = IsKrxFng(pGameClient);
-			if(pGameClient->m_aTuning[0].m_LaserReach < 2.0f || pGameClient->m_aTuning[1].m_LaserReach < 2.0f)
-				World.m_WorldConfig.m_KrxAimLaserReach = 800.0f;
+			ConfigureKrxWeaponPrediction(pGameClient, World, ClientId);
 		}
 		auto RemoveOwnShots = [ClientId](CEntity *pEntity, auto Owner) {
 			while(pEntity)
@@ -537,13 +535,6 @@ namespace OpenKrx
 			return Decision;
 		const int Weapon = pLocal->GetActiveWeapon();
 		const bool Fng = World.m_WorldConfig.m_IsFNG;
-		// Apply the FNG hammer rule in this helper's simulation only.
-		if(pGameClient && Fng)
-		{
-			auto Core = pLocal->GetCore();
-			Core.m_HammerHitDisabled = false;
-			pLocal->SetCore(Core);
-		}
 		for(CEntity *pEntity = World.FindFirst(CGameWorld::ENTTYPE_CHARACTER); pEntity;)
 		{
 			CEntity *pNext = pEntity->TypeNext();
@@ -617,10 +608,10 @@ namespace OpenKrx
 		if(m_FireLength)
 		{
 			const int Tick = pGameClient ? pGameClient->KrxGameWorld().GameTick() : Source.GameTick();
-			if(Tick % m_FireLength != 0)
+			if(Tick % m_FireLength != 0 || !(Decision.m_Input.m_Fire & 1))
 				return Decision;
-			// Keep the release cadence even after another input stage takes ownership.
-			if(Decision.m_Input.m_Fire == m_FireCounter && (m_FireCounter & 1))
+			// Preserve a press that belongs to a different helper.
+			if(Decision.m_Input.m_Fire == m_FireCounter)
 				Decision.m_Input.m_Fire = (Decision.m_Input.m_Fire + 1) & INPUT_STATE_MASK;
 			m_FireLength = 0;
 		}

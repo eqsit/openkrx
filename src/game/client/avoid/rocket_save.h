@@ -12,6 +12,7 @@ namespace OpenKrx
 	// Recovered b4450 gate shared by Avoid and Rocket Save. This reads the
 	// authoritative world and the server's snapshot freeze convention.
 	bool IsKrxFng(CGameClient *pGameClient);
+	void ConfigureKrxWeaponPrediction(CGameClient *pGameClient, CGameWorld &World, int ClientId);
 	bool IsKrxCharacterFrozen(CGameClient *pGameClient, int ClientId);
 	// A delayed automatic press is not an immediately available rescue shot.
 	bool RocketShotReady(const CCharacter *pPredicted, const CCharacter *pAuthoritative);

@@ -58,7 +58,8 @@ namespace OpenKrx
 			if(pCollision)
 				World.RebindCollision(pCollision);
 			World.m_WorldConfig.m_KrxPrediction = true;
-			for(size_t I = Begin; I < Replay.m_aFrames[0].size(); ++I)
+			const size_t End = std::max(Replay.m_aFrames[0].size(), Replay.m_aFrames[1].size());
+			for(size_t I = Begin; I < End; ++I)
 			{
 				Tick(World, aIds, Replay, I, I == Begin ? aEdits : CFrameEdits{});
 				for(int Slot = 0; Slot < 2; ++Slot)
@@ -79,6 +80,45 @@ namespace OpenKrx
 			}
 			return true;
 		}
+	}
+
+	bool ValidateReplayPositions(const CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds)
+	{
+		return !Replay.m_aFrames[0].empty() && ValidateSuffix(Replay, Initial, aIds, 0, true);
+	}
+
+	bool RemoveReplayUselessMoves(CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds)
+	{
+		if(Replay.m_aFrames[0].empty() || !ValidateSuffix(Replay, Initial, aIds, 0))
+			return false;
+
+		CReplay Edited = Replay;
+		for(int CNetObj_PlayerInput::*pField : {&CNetObj_PlayerInput::m_Hook, &CNetObj_PlayerInput::m_Jump})
+		{
+			CGameWorld World;
+			World.CopyWorldIsolated(&Initial);
+			World.m_WorldConfig.m_KrxPrediction = true;
+			const size_t End = std::max(Edited.m_aFrames[0].size(), Edited.m_aFrames[1].size());
+			for(size_t Frame = 0; Frame < End; ++Frame)
+			{
+				for(auto &vTrack : Edited.m_aFrames)
+				{
+					if(Frame >= vTrack.size())
+						continue;
+					int &Field = vTrack[Frame].m_Input.*pField;
+					if(Field == 0)
+						continue;
+					const int Previous = Field;
+					Field = 0;
+					if(!ValidateSuffix(Edited, World, aIds, Frame))
+						Field = Previous;
+				}
+				Tick(World, aIds, Edited, Frame);
+			}
+		}
+		ResetReplayFakeAim(Edited);
+		Replay = std::move(Edited);
+		return true;
 	}
 
 	void ResetReplayFakeAim(CReplay &Replay)

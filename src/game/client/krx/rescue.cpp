@@ -278,6 +278,9 @@ namespace OpenKrx
 		const int DummyId = pGameClient->m_aLocalIds[!Slot];
 		CGameWorld Source;
 		Source.CopyWorldIsolated(&pGameClient->KrxPredictedWorld());
+		ConfigureKrxWeaponPrediction(pGameClient, Source, LocalId);
+		if(Source.m_WorldConfig.m_IsFNG)
+			ConfigureKrxWeaponPrediction(pGameClient, Source, DummyId);
 		Source.m_WorldConfig.m_InfiniteAmmo = true;
 		Source.m_WorldConfig.m_KrxPrediction = true;
 		pGameClient->m_DummyInput = DummyFlyWorld(Source, LocalId, DummyId, pGameClient->m_DummyInput,
@@ -417,7 +420,7 @@ namespace OpenKrx
 		Input.m_TargetX = (int)Aim.x;
 		Input.m_TargetY = (int)Aim.y;
 		const float Distance = distance(pLocal->m_Pos, pDummy->m_Pos);
-		const float HookLength = pGameClient ? (float)pGameClient->m_aTuning[g_Config.m_ClDummy].m_HookLength : (float)pDummy->GetTuning(pDummy->GetOverriddenTuneZone())->m_HookLength;
+		const float HookLength = pGameClient ? (float)pGameClient->m_aTuning[0].m_HookLength : (float)pDummy->GetTuning(pDummy->GetOverriddenTuneZone())->m_HookLength;
 		if(Distance > HookLength * 2.5f)
 		{
 			Input.m_Direction = Input.m_Hook = Input.m_WantedWeapon = 0;
@@ -453,6 +456,9 @@ namespace OpenKrx
 							aFriends[Id] = pGameClient->m_aClients[Id].m_Friend;
 					Settings.m_Hook.m_IgnoreFriends = g_Config.m_KrxAimbotIgnoreFriendsHook != 0;
 					auto Base = pGameClient ? pGameClient->m_Controls.m_aInputData[g_Config.m_ClDummy] : OtherLiveInput;
+					// Start a dummy hook through this search. The active player's
+					// held hook is unrelated to whether the dummy found an aim.
+					Base.m_Hook = 0;
 					Base.m_PlayerFlags |= PLAYERFLAG_PLAYING;
 					const vec2 Mouse = pGameClient ? pGameClient->m_Controls.m_aMousePos[g_Config.m_ClDummy] : vec2(Base.m_TargetX, Base.m_TargetY);
 					const auto Decision = Aimbot.SearchWorld(Source, Base, DummyId, Mouse, Settings, MouseRadius, false, &aFriends);
@@ -540,8 +546,14 @@ namespace OpenKrx
 			World.m_WorldConfig.m_PredictFreeze = 1;
 			World.m_WorldConfig.m_PredictDDRace = true;
 		}
+		if(pGameClient)
+			ConfigureKrxWeaponPrediction(pGameClient, World, ClientId);
 		if(RequireUnfreeze)
-			FilterPlayers(World, ClientId, (float)World.TuningList()[0].m_LaserReach + 30.0f, pGameClient);
+		{
+			const float Override = World.m_WorldConfig.m_KrxAimLaserReach;
+			const float Reach = Override > 0.0f ? Override : static_cast<float>(World.GlobalTuning()->m_LaserReach);
+			FilterPlayers(World, ClientId, Reach + 30.0f, pGameClient);
+		}
 		RemoveLasers(World);
 		Input.m_Fire = 1; // Native b6040/b71a0 replace Fire; they do not add2.
 		int LastBounce = -1;
@@ -705,7 +717,10 @@ namespace OpenKrx
 			const_cast<CCharacter *>(pLocal)->GetActiveWeapon() != WEAPON_SHOTGUN)
 			return Input;
 		const vec2 Mouse = pGameClient->m_Controls.m_aMousePos[g_Config.m_ClDummy];
-		const auto Result = SearchShotgunWorld(pGameClient->KrxPredictedWorld(), ClientId, Input, Mouse,
+		CGameWorld Source;
+		Source.CopyWorldIsolated(&pGameClient->KrxPredictedWorld());
+		ConfigureKrxWeaponPrediction(pGameClient, Source, ClientId);
+		const auto Result = SearchShotgunWorld(Source, ClientId, Input, Mouse,
 			g_Config.m_KrxAutoShotgunTicks, g_Config.m_KrxAutoShotgunPoints, (float)g_Config.m_KrxAutoShotgunFov,
 			g_Config.m_KrxAutoShotgunMostBounces, g_Config.m_KrxAutoShotgunHighestVel, pGameClient->m_Controls.GetMaxMouseDistance(), pGameClient->KrxEngine());
 		if(Result.m_Found)
@@ -760,6 +775,7 @@ namespace OpenKrx
 		Input.m_WantedWeapon = WEAPON_LASER + 1;
 		CGameWorld Advanced;
 		Advanced.CopyWorldIsolated(&Source);
+		ConfigureKrxWeaponPrediction(pGameClient, Advanced, ClientId);
 		Advanced.m_WorldConfig.m_PredictWeapons = true;
 		Advanced.m_WorldConfig.m_KrxPrediction = true;
 		RemoveLasers(Advanced);

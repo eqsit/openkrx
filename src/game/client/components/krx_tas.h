@@ -52,6 +52,7 @@ namespace OpenKrx
 		int FinishTicks() const { return m_ReplayFinishTicks; }
 		void ConvertLegacyReplays();
 		bool AddFakeAim();
+		bool RemoveUselessMoves();
 		const CReplay &Replay() const { return m_Replay; }
 		const std::string &Status() const { return m_Status; }
 		const std::vector<std::string> &ReplayFiles() const { return m_vReplayFiles; }

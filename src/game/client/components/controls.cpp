@@ -449,10 +449,9 @@ int CControls::SnapInput(int *pData)
 		// running it after SnapInput can skip a necessary rescue packet.
 		const int KrxSlot = g_Config.m_ClDummy;
 		const int KrxClientId = GameClient()->m_aLocalIds[KrxSlot];
-		// The reference reads the authoritative world here. HookTick from the
-		// prediction can be ahead by several ticks and release the hook early.
 		CCharacter *pKrxCharacter = GameClient()->m_GameWorld.GetCharacterById(KrxClientId);
-		const CCharacterCore *pKrxCore = pKrxCharacter ? pKrxCharacter->Core() : nullptr;
+		const auto *pRehookCharacter = GameClient()->KrxGameWorld().GetCharacterById(KrxClientId);
+		const CCharacterCore *pKrxCore = pRehookCharacter ? pRehookCharacter->Core() : nullptr;
 		GameClient()->m_PreTasVisuals.PredictTrajectory();
 		m_aKrxInput[0].ApplyMoonwalk(m_aInputData[KrxSlot], m_aLastData[KrxSlot],
 			m_aInputDirectionLeft[KrxSlot] != 0, m_aInputDirectionRight[KrxSlot] != 0, g_Config.m_KrxMoonwalk);
@@ -500,7 +499,7 @@ int CControls::SnapInput(int *pData)
 		bool KrxGrounded = false;
 		if(g_Config.m_KrxQuickStop && g_Config.m_KrxQuickStopGrounded && KrxClientId >= 0 && KrxClientId < MAX_CLIENTS)
 		{
-			const vec2 Pos = GameClient()->m_aClients[KrxClientId].m_Predicted.m_Pos;
+			const vec2 Pos = GameClient()->m_aClients[KrxClientId].m_RenderPos;
 			KrxGrounded = Collision()->CheckPoint(round_to_int(Pos.x + 14.0f), round_to_int(Pos.y + 19.0f)) ||
 				      Collision()->CheckPoint(round_to_int(Pos.x - 14.0f), round_to_int(Pos.y + 19.0f)) ||
 				      (Collision()->GetMoveRestrictions(Pos + vec2(0, 18.0f), 0.0f) & CANTMOVE_DOWN);
