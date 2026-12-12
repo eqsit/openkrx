@@ -1181,7 +1181,6 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			Key(7, "Hook Ride (risky):", "toggle krx_hookride 1 0");
 			Key(8, "Avoid Freeze:", "toggle krx_avoidfreeze 1 0");
 			Key(9, "Auto Edge:", "+toggle krx_autoedge 1 0", "toggle krx_autoedge 1 0");
-			Body.HSplitTop(2.0f, nullptr, &Body);
 			Key(10, "Laser Unfreeze Bot:", "toggle krx_unfreezebot 1 0");
 		}
 		if(Card(Right, g_Config.m_KrxPredictionAdvancedSettings ? 245.0f : 145.0f, "Settings", "https://krxclient.gitbook.io/docs/features/settings"))

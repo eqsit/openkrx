@@ -28,6 +28,7 @@ public:
 private:
 	const CButtonContainer *m_pKeyReaderId = nullptr;
 	bool m_TakeKey = false;
+	bool m_CaptureChord = false;
 	std::optional<CBindSlot> m_Key;
 };
 
