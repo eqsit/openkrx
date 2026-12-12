@@ -1,6 +1,7 @@
 #include "krx_tas.h"
 
 #include <base/io.h>
+#include <base/str.h>
 
 #include <engine/http.h>
 #include <engine/shared/config.h>
@@ -32,7 +33,10 @@ namespace OpenKrx
 	void CKrxTas::CheckAutoSyncVault()
 	{
 		// Original Auto Sync is triggered by the TAS page, once per client run.
-		if(!m_VaultAutoChecked && g_Config.m_KrxTasReplayVaultAutoSync)
+		if(m_VaultAutoChecked)
+			return;
+		m_VaultAutoChecked = true;
+		if(g_Config.m_KrxTasReplayVaultAutoSync)
 			SyncVault();
 	}
 
@@ -72,7 +76,9 @@ namespace OpenKrx
 		if(m_VaultStage == 1)
 		{
 			std::unique_ptr<json_value, decltype(&json_value_free)> pRoot(JsonParse((const char *)pData, Size), json_value_free);
-			if(!pRoot || (*pRoot)["sha"].type != json_string)
+			if(!pRoot || (*pRoot)["sha"].type != json_string ||
+				(*pRoot)["sha"].u.string.length != 40 || !str_isallnum_hex((const char *)(*pRoot)["sha"]) ||
+				str_length((const char *)(*pRoot)["sha"]) != 40)
 			{
 				Message("ReplayVault: Invalid commit response.");
 				m_pVaultRequest.reset();
@@ -90,7 +96,9 @@ namespace OpenKrx
 				m_VaultStage = 0;
 				return;
 			}
-			m_pVaultRequest = HttpGet("https://github.com/krxclient/krx-replays/archive/refs/heads/main.zip");
+			// Keep the archive and the local revision marker in sync if main advances.
+			const std::string Url = "https://github.com/krxclient/krx-replays/archive/" + m_VaultSha + ".zip";
+			m_pVaultRequest = HttpGet(Url.c_str());
 			m_pVaultRequest->MaxResponseSize(256 * 1024 * 1024);
 			m_pVaultRequest->Timeout({10000, 180000, 100, 20});
 			Http()->Run(m_pVaultRequest);
@@ -136,6 +144,18 @@ namespace OpenKrx
 		{
 			const auto &Entry = m_vVaultPending[m_VaultNextFile];
 			const std::string Path = "replays/" + Entry.m_Name;
+			if(IOHANDLE Existing = Storage()->OpenFile(Path.c_str(), IOFLAG_READ, IStorage::TYPE_SAVE))
+			{
+				const bool SameSize = io_length(Existing) == static_cast<int64_t>(Entry.m_vData.size());
+				io_close(Existing);
+				if(SameSize)
+				{
+					++m_VaultNextFile;
+					if(std::chrono::steady_clock::now() - Started >= std::chrono::milliseconds(2))
+						break;
+					continue;
+				}
+			}
 			for(size_t Slash = Path.find('/'); Slash != std::string::npos; Slash = Path.find('/', Slash + 1))
 				Storage()->CreateFolder(Path.substr(0, Slash).c_str(), IStorage::TYPE_SAVE);
 			const std::string Temporary = Path + ".tmp";

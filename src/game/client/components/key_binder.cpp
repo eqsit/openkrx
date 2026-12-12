@@ -20,11 +20,7 @@ bool CKeyBinder::OnInput(const IInput::CEvent &Event)
 
 	if(Event.m_Flags & IInput::FLAG_RELEASE)
 	{
-		int ModifierCombination = Event.m_ModifierMask & ~CBinds::GetModifierMaskOfKey(Event.m_Key);
-		if(ModifierCombination == CBinds::GetModifierMaskOfKey(Event.m_Key))
-		{
-			ModifierCombination = KeyModifier::NONE;
-		}
+		const int ModifierCombination = Event.m_ModifierMask & ~CBinds::GetModifierMaskOfKey(Event.m_Key);
 		m_Key = {Event.m_Key, ModifierCombination};
 		m_TakeKey = false;
 	}
