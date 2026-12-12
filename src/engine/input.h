@@ -14,6 +14,17 @@
 #include <string>
 #include <vector>
 
+namespace KeyModifier
+{
+	inline constexpr int32_t NONE = 0;
+	inline constexpr int32_t CTRL = 1;
+	inline constexpr int32_t ALT = 2;
+	inline constexpr int32_t SHIFT = 3;
+	inline constexpr int32_t GUI = 4;
+	inline constexpr int32_t COUNT = 5;
+	inline constexpr int32_t COMBINATION_COUNT = 1 << COUNT;
+};
+
 class IInput : public IInterface
 {
 	MACRO_INTERFACE("input")
@@ -25,6 +36,8 @@ public:
 		int m_Key;
 		uint32_t m_InputCount;
 		char m_aText[32]; // SDL_TEXTINPUTEVENT_TEXT_SIZE
+		// A modifier may be released later in the same frame.
+		int m_ModifierMask = KeyModifier::NONE;
 	};
 
 	enum

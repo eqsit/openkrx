@@ -12,17 +12,6 @@
 
 class IConfigManager;
 
-namespace KeyModifier
-{
-	inline constexpr int32_t NONE = 0;
-	inline constexpr int32_t CTRL = 1;
-	inline constexpr int32_t ALT = 2;
-	inline constexpr int32_t SHIFT = 3;
-	inline constexpr int32_t GUI = 4;
-	inline constexpr int32_t COUNT = 5;
-	inline constexpr int32_t COMBINATION_COUNT = 1 << COUNT;
-};
-
 class CBindSlot
 {
 public:

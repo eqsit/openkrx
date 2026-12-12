@@ -123,7 +123,7 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 		return false;
 
 	const int KeyModifierMask = GetModifierMaskOfKey(Event.m_Key);
-	const int ModifierMask = GetModifierMask(Input()) & ~KeyModifierMask;
+	const int ModifierMask = Event.m_ModifierMask & ~KeyModifierMask;
 
 	bool Handled = false;
 

@@ -48,6 +48,14 @@ void CInput::AddKeyEvent(int Key, int Flags)
 	CEvent Event;
 	Event.m_Key = Key;
 	Event.m_Flags = Flags;
+	if(m_aCurrentKeyStates[KEY_LCTRL] || m_aCurrentKeyStates[KEY_RCTRL])
+		Event.m_ModifierMask |= 1 << KeyModifier::CTRL;
+	if(m_aCurrentKeyStates[KEY_LALT] || m_aCurrentKeyStates[KEY_RALT])
+		Event.m_ModifierMask |= 1 << KeyModifier::ALT;
+	if(m_aCurrentKeyStates[KEY_LSHIFT] || m_aCurrentKeyStates[KEY_RSHIFT])
+		Event.m_ModifierMask |= 1 << KeyModifier::SHIFT;
+	if(m_aCurrentKeyStates[KEY_LGUI] || m_aCurrentKeyStates[KEY_RGUI])
+		Event.m_ModifierMask |= 1 << KeyModifier::GUI;
 	Event.m_aText[0] = '\0';
 	Event.m_InputCount = m_InputCounter;
 	m_vInputEvents.emplace_back(Event);
