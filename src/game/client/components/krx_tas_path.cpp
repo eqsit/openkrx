@@ -126,7 +126,15 @@ namespace OpenKrx
 
 	void CKrxTas::UpdatePathFinding()
 	{
-		if(g_Config.m_AvoidAgentType != 3 && g_Config.m_AvoidAgentType != 4 && !g_Config.m_KrxPathFindingRenderFlowField &&
+		// 345bc0 calls 2f4330 before painting. Reset the stroke across input
+		// focus changes so the first click does not bridge an inactive interval.
+		const bool Editing = (g_Config.m_KrxTileEditorEnable || g_Config.m_KrxPathFindingTunnelMode) &&
+			(GameClient()->m_Controls.m_aInputData[g_Config.m_ClDummy].m_PlayerFlags & PLAYERFLAG_PLAYING) != 0;
+		if(!Editing)
+			m_EditorBrushValid = false;
+		// A one-shot request clears its flag on dispatch. Keep polling until
+		// the result is published, even with the field overlay disabled.
+		if(!m_PathFuture.valid() && g_Config.m_AvoidAgentType != 3 && g_Config.m_AvoidAgentType != 4 && !g_Config.m_KrxPathFindingRenderFlowField &&
 			!g_Config.m_KrxTileEditorEnable && !g_Config.m_KrxPathFinding && !g_Config.m_KrxPathFindingClear &&
 			!g_Config.m_KrxTileEditorClear && !g_Config.m_KrxTileEditorAutoTunnel && !g_Config.m_KrxTileEditorAutoFinish &&
 			!g_Config.m_KrxFlowFieldBenchmark && !g_Config.m_KrxPathFindingTunnelMode && !g_Config.m_KrxPathFindingRenderTunnels &&
@@ -176,7 +184,7 @@ namespace OpenKrx
 			g_Config.m_KrxPathFinding = g_Config.m_KrxPathFindingClear = 0;
 			ResetFollowPath();
 		}
-		if(g_Config.m_KrxTileEditorEnable || g_Config.m_KrxPathFindingTunnelMode)
+		if(Editing)
 		{
 			const int Slot = g_Config.m_ClDummy;
 			const vec2 Brush = TileCenter(GameClient()->m_Snap.m_SpecInfo.m_Active ? GameClient()->m_Snap.m_SpecInfo.m_Position : GameClient()->m_Controls.m_aTargetPos[Slot]);
@@ -254,6 +262,12 @@ namespace OpenKrx
 				for(int X = 0; X < Width; ++X)
 					if(!vBlocked[(size_t)Y * Width + X] && Tile(X, Y, TILE_FINISH))
 						vMapFinishes.emplace_back(X * 32.0f, Y * 32.0f);
+		// Editor goals can exist on a map without a usable race finish.
+		if(g_Config.m_KrxFlowFieldBenchmark && vMapFinishes.empty())
+		{
+			g_Config.m_KrxFlowFieldBenchmark = 0;
+			Message("FlowField: No finish tiles to benchmark.");
+		}
 		m_pPathCancel = std::make_shared<std::atomic<bool>>(false);
 		const int BenchmarkRuns = g_Config.m_KrxFlowFieldBenchmark ? std::clamp(g_Config.m_KrxFlowFieldBenchmarkRuns, 1, 100) : 0;
 		g_Config.m_KrxFlowFieldBenchmark = 0;
@@ -367,7 +381,8 @@ namespace OpenKrx
 		const float X0 = Screen.m_TopLeft.x, Y0 = Screen.m_TopLeft.y, X1 = Screen.m_BottomRight.x, Y1 = Screen.m_BottomRight.y;
 		const int MinX = std::max(0, (int)(X0 / 32.0f)), MinY = std::max(0, (int)(Y0 / 32.0f));
 		const int MaxX = std::min(m_FlowField.Width() - 1, (int)(X1 / 32.0f)), MaxY = std::min(m_FlowField.Height() - 1, (int)(Y1 / 32.0f));
-		if(g_Config.m_KrxTileEditorEnable || g_Config.m_KrxPathFindingRenderTunnels || g_Config.m_KrxPathFindingTunnelMode)
+		const bool Playing = (GameClient()->m_Controls.m_aInputData[g_Config.m_ClDummy].m_PlayerFlags & PLAYERFLAG_PLAYING) != 0;
+		if(g_Config.m_KrxPathFindingRenderTunnels || (Playing && (g_Config.m_KrxTileEditorEnable || g_Config.m_KrxPathFindingTunnelMode)))
 		{
 			Graphics()->TextureClear();
 			Graphics()->QuadsBegin();
@@ -382,7 +397,7 @@ namespace OpenKrx
 					}
 			Graphics()->QuadsEnd();
 		}
-		if(g_Config.m_KrxTileEditorEnable && m_EditorBrushValid && m_FlowField.Width() > 0 && m_FlowField.Height() > 0)
+		if(Playing && g_Config.m_KrxTileEditorEnable && m_EditorBrushValid && m_FlowField.Width() > 0 && m_FlowField.Height() > 0)
 		{
 			const int X = std::clamp((int)(m_LastBrush.x / 32.0f), 0, m_FlowField.Width() - 1);
 			const int Y = std::clamp((int)(m_LastBrush.y / 32.0f), 0, m_FlowField.Height() - 1);
@@ -419,7 +434,7 @@ namespace OpenKrx
 						Line(Center, Center + vec2(Cosine * Vector.x - Sine * Vector.y, Cosine * Vector.y + Sine * Vector.x) * .2f, White, 1);
 					}
 				}
-		if(g_Config.m_KrxPathFindingTunnelMode)
+		if(Playing && g_Config.m_KrxPathFindingTunnelMode)
 			Circle(m_LastBrush, 5, ColorRGBA(1, 1, 1, 1));
 	}
 }

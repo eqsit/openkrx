@@ -443,29 +443,37 @@ namespace OpenKrx
 				if(Distance <= HookLength * 1.1f && Distance > 48.0f && HookState == HOOK_IDLE)
 				{
 					CAimbot Aimbot;
-					if(pGameClient)
-						Aimbot.SetJobEngine(pGameClient->KrxEngine());
 					CAimbotSettings Settings;
 					Settings.m_Enabled = Settings.m_AutoHook = true;
-					Settings.m_Hook = {true, 315, 1, true, false};
+					Settings.m_Hook = {true, 315, 1, true, g_Config.m_KrxAimbotIgnoreFriendsHook != 0};
 					Settings.m_Advanced = g_Config.m_KrxAimbotAdvancedSettings != 0;
 					Settings.m_Accuracy = g_Config.m_KrxAimbotAccuracy;
-					std::array<bool, MAX_CLIENTS> aFriends{};
+					std::optional<vec2> HookAim;
 					if(pGameClient)
-						for(int Id = 0; Id < MAX_CLIENTS; ++Id)
-							aFriends[Id] = pGameClient->m_aClients[Id].m_Friend;
-					Settings.m_Hook.m_IgnoreFriends = g_Config.m_KrxAimbotIgnoreFriendsHook != 0;
-					auto Base = pGameClient ? pGameClient->m_Controls.m_aInputData[g_Config.m_ClDummy] : OtherLiveInput;
-					// Start a dummy hook through this search. The active player's
-					// held hook is unrelated to whether the dummy found an aim.
-					Base.m_Hook = 0;
-					Base.m_PlayerFlags |= PLAYERFLAG_PLAYING;
-					const vec2 Mouse = pGameClient ? pGameClient->m_Controls.m_aMousePos[g_Config.m_ClDummy] : vec2(Base.m_TargetX, Base.m_TargetY);
-					const auto Decision = Aimbot.SearchWorld(Source, Base, DummyId, Mouse, Settings, MouseRadius, false, &aFriends);
-					if(Decision.m_HookTarget >= 0 && Decision.m_Input.m_Hook && (Decision.m_Input.m_TargetX || Decision.m_Input.m_TargetY))
 					{
-						Input.m_TargetX = Decision.m_Input.m_TargetX;
-						Input.m_TargetY = Decision.m_Input.m_TargetY;
+						// 33bdc0 uses the same collect/select/prune/aim sequence as AutoDrag.
+						// Prune a private copy so the later hammer probe keeps its world.
+						CGameWorld HookWorld;
+						HookWorld.CopyWorldIsolated(&Source);
+						Aimbot.SetSettings(Settings);
+						const vec2 Mouse = pGameClient->m_Controls.m_aMousePos[g_Config.m_ClDummy];
+						HookAim = Aimbot.FindDragAim(HookWorld, DummyId, pGameClient, Mouse);
+					}
+					else
+					{
+						auto Base = OtherLiveInput;
+						Base.m_Hook = 0;
+						Base.m_PlayerFlags |= PLAYERFLAG_PLAYING;
+						const vec2 Mouse(Base.m_TargetX, Base.m_TargetY);
+						const auto Decision = Aimbot.SearchWorld(Source, Base, DummyId, Mouse, Settings, MouseRadius);
+						if(Decision.m_HookTarget >= 0 && Decision.m_Input.m_Hook)
+							HookAim = vec2(Decision.m_Input.m_TargetX, Decision.m_Input.m_TargetY);
+					}
+					// A held manual hook is never evidence of a successful dummy probe.
+					if(HookAim && *HookAim != vec2(0, 0))
+					{
+						Input.m_TargetX = (int)HookAim->x;
+						Input.m_TargetY = (int)HookAim->y;
 						Input.m_Hook = 1;
 						HookAimFound = true;
 					}
@@ -623,10 +631,6 @@ namespace OpenKrx
 		{
 			const float Radians = Index * (Span / std::max(1, Points - 1)) + (Center - Span * 0.5f);
 			const vec2 Direction = CMiscFeatures::QuantizedAim(direction(Radians), MouseRadius);
-			CNetObj_PlayerInput Candidate = Input;
-			Candidate.m_TargetX = (int)Direction.x;
-			Candidate.m_TargetY = (int)Direction.y;
-			Candidate.m_Fire = 0;
 			vCandidates.push_back({Direction, 0, 0});
 		}
 		ParallelPrediction(Source, pEngine, (int)vCandidates.size(), [&](const CGameWorld &Private, int Index) {
@@ -673,7 +677,7 @@ namespace OpenKrx
 		std::vector<CScoredAim> vCandidates;
 		const float Span = Fov < 315.0f ? Fov * pi / 180.0f : 2.0f * pi;
 		const float Sector = Span / Points;
-		const float Center = angle(Mouse);
+		const float Center = std::atan2(Mouse.y, Mouse.x);
 		for(float SectorStart = Center - Span * 0.5f; SectorStart < Center + Span * 0.5f;)
 		{
 			// Native cb8f0 retains only the first wall direction of each sector.
@@ -789,15 +793,16 @@ namespace OpenKrx
 		const float Radius = pGameClient->m_Controls.GetMaxMouseDistance();
 		const vec2 Mouse = pGameClient->m_Controls.m_aMousePos[Slot];
 		auto Result = ProbeBeam(Source, ClientId, ProbeInput, g_Config.m_KrxUnfreezeBotCurDirTicks, true, pGameClient);
-		if(Result.m_Found)
-			Result.m_Aim = vec2(ProbeInput.m_TargetX, ProbeInput.m_TargetY);
-		else
+		// Keep the exact integer ray that passed the direct probe. Scaling it
+		// to the mouse radius a second time can move the endpoint past a corner.
+		const bool Direct = Result.m_Found;
+		if(!Direct)
 			Result = SearchUnfreezeWorld(Source, ClientId, ProbeInput, Mouse, g_Config.m_KrxUnfreezeBotTicks,
 				g_Config.m_KrxUnfreezeBotPoints, (float)g_Config.m_KrxUnfreezeBotFov,
 				g_Config.m_KrxUnfreezeBotMostBounces, Radius, pGameClient);
 		if(!Result.m_Found)
 			return Input;
-		m_LastUnfreezeAim = CMiscFeatures::QuantizedAim(Result.m_Aim, Radius);
+		m_LastUnfreezeAim = Direct ? vec2(ProbeInput.m_TargetX, ProbeInput.m_TargetY) : CMiscFeatures::QuantizedAim(Result.m_Aim, Radius);
 		CNetObj_PlayerInput PathInput = ProbeInput;
 		PathInput.m_TargetX = (int)m_LastUnfreezeAim.x;
 		PathInput.m_TargetY = (int)m_LastUnfreezeAim.y;

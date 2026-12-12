@@ -82,10 +82,15 @@ namespace OpenKrx
 			Json << ']';
 		}
 		Json << '}';
-		const std::string Text = Json.str();
-		if(Text.size() > MAX_JSON_BYTES)
+		return EncodeReplayJson(Json.str(), vBytes, Error);
+	}
+
+	bool EncodeReplayJson(std::string_view Text, std::vector<unsigned char> &vBytes, std::string &Error)
+	{
+		Error.clear();
+		if(Text.empty() || Text.size() > MAX_JSON_BYTES)
 		{
-			Error = "TAS: Replay JSON is too large.";
+			Error = "TAS: Invalid replay JSON size.";
 			return false;
 		}
 		uLongf Size = compressBound(Text.size());

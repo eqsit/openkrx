@@ -156,12 +156,10 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 		}
 		else
 		{
-			// Repeat active bind while key is held down
-			// Have to check for nullptr again because the previous execute can unbind itself
-			if(m_aapKeyBindings[ActiveBind->m_ModifierMask][ActiveBind->m_Key])
-			{
-				Console()->ExecuteLineStroked(1, m_aapKeyBindings[ActiveBind->m_ModifierMask][ActiveBind->m_Key], IConsole::CLIENT_ID_UNSPECIFIED);
-			}
+			// A toggle is an edge, not a repeating action like scrolling.
+			const char *pCommand = m_aapKeyBindings[ActiveBind->m_ModifierMask][ActiveBind->m_Key];
+			if(pCommand && !str_startswith_nocase(str_skip_whitespaces_const(pCommand), "toggle "))
+				Console()->ExecuteLineStroked(1, pCommand, IConsole::CLIENT_ID_UNSPECIFIED);
 			Handled = true;
 		}
 	}
@@ -169,14 +167,8 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 	if(Event.m_Flags & IInput::FLAG_RELEASE)
 	{
 		const auto &&OnKeyRelease = [&](const CBindSlot &Bind) {
-			// Prevent binds from being deactivated while chat, console and menus are open, as these components will
-			// still allow key release events to be forwarded to this component, so the active binds can be cleared.
-			if(GameClient()->m_Chat.IsActive() ||
-				GameClient()->m_GameConsole.IsActive() ||
-				GameClient()->m_Menus.IsActive())
-			{
-				return;
-			}
+			// Only previously activated binds get here. Finish their +commands
+			// even if a menu, chat or the console took focus after keydown.
 			// Have to check for nullptr again because the previous execute can unbind itself
 			if(!m_aapKeyBindings[Bind.m_ModifierMask][Bind.m_Key])
 			{

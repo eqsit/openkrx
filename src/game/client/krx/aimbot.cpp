@@ -361,9 +361,8 @@ namespace OpenKrx
 			const vec2 Difference = pTarget->m_Pos - pLocal->m_Pos;
 			const float Center = angle(Difference);
 			const float Distance = length(Difference);
-			if(Distance < 28.0f)
-				return std::nullopt;
-			const float HalfArc = std::asin(28.0f / Distance);
+			// 3211eb clamps the asin argument. Overlapping tees can still be hooked.
+			const float HalfArc = std::asin(28.0f / std::max(Distance, 28.0f));
 			const float Begin = Center - HalfArc - 0.1f;
 			const float End = Center + HalfArc + 0.1f;
 			const int Accuracy = Settings.m_Advanced ? Settings.m_Accuracy : 200;

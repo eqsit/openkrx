@@ -498,10 +498,10 @@ namespace OpenKrx
 		const int Slot = g_Config.m_ClDummy;
 		const int PhysicalDirection = (Controls.m_aInputDirectionRight[Slot] != 0) - (Controls.m_aInputDirectionLeft[Slot] != 0);
 		const auto *pTune = &pClient->m_aTuning[0];
-		const vec2 RenderPos = pClient->m_aClients[ClientId].m_RenderPos;
-		const bool Grounded = pClient->Collision()->CheckPoint(round_to_int(RenderPos.x + 14), round_to_int(RenderPos.y + 19)) ||
-				      pClient->Collision()->CheckPoint(round_to_int(RenderPos.x - 14), round_to_int(RenderPos.y + 19)) ||
-				      (pClient->Collision()->GetMoveRestrictions(RenderPos + vec2(0, 18), 0.f) & CANTMOVE_DOWN);
+		const vec2 PredictedPos = pClient->m_aClients[ClientId].m_Predicted.m_Pos;
+		const bool Grounded = pClient->Collision()->CheckPoint(round_to_int(PredictedPos.x + 14), round_to_int(PredictedPos.y + 19)) ||
+				      pClient->Collision()->CheckPoint(round_to_int(PredictedPos.x - 14), round_to_int(PredictedPos.y + 19)) ||
+				      (pClient->Collision()->GetMoveRestrictions(PredictedPos + vec2(0, 18), 0.f) & CANTMOVE_DOWN);
 		const int Horizon = CClassicPlanner::HookHorizon(pClient->m_PredictedChar.m_Vel, pTune->m_Gravity, pTune->m_GroundControlAccel, pTune->m_AirControlAccel, Grounded);
 		return CClassicPlanner::Legit(*Simulation, Input, PhysicalDirection, Horizon, Settings, [] { return CKrxMiscPreTas::ReferenceRand(); }, g_Config.m_AvoidDebug ? &m_Diagnostic : nullptr).value_or(Input);
 	}

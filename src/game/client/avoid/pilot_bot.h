@@ -60,6 +60,7 @@ class CPilotBot
 	int m_StationaryTicks = 0;
 	int m_ReuseTicks = 0;
 	vec2 m_LastLocal = vec2(0, 0);
+	vec2 m_LastTarget = vec2(-1, -1);
 	std::optional<vec2> m_PathTarget;
 	CNetObj_PlayerInput m_CachedInput = {};
 	bool m_HaveCachedInput = false;

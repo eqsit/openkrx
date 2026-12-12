@@ -143,7 +143,7 @@ namespace OpenKrx
 				// New3342c0 penalizes airborne jump inputs according to the
 				// post-tick field direction, before freeze/alignment checks.
 				if(Input.m_Jump == 1 && !WasGrounded)
-					Score += pCell->m_Flow.y > 0.4f ? 3500.0f : pCell->m_Flow.y < -0.4f ? 700.0f : 14000.0f;
+					Score += pCell->m_Flow.y > 0.4f ? 14000.0f : pCell->m_Flow.y < -0.4f ? 700.0f : 3500.0f;
 				if(!LightTiles && pCharacter->m_FreezeTime > 0)
 					return FLT_MAX;
 				const bool Frozen = pCharacter->m_FreezeTime > 0;

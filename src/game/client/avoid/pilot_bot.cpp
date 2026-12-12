@@ -356,8 +356,8 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 	}
 	if(Mode != m_Mode)
 	{
+		// Switching modes drops the plan but preserves follow progress.
 		m_Mode = Mode;
-		m_FollowState = m_StationaryTicks = 0;
 		m_qPlan.clear();
 		m_ReuseTicks = 0;
 		m_PathTarget.reset();
@@ -400,14 +400,7 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 		Context.m_Target = pTarget->m_Pos;
 		const float NearDistance = (float)pGameClient->m_aTuning[0].m_HookLength * 0.5f;
 		if(distance(pLocal->m_Pos, Context.m_Target) < NearDistance)
-		{
 			m_FollowState = m_StationaryTicks = 0;
-			if(m_PathTarget)
-			{
-				m_PathTarget.reset();
-				pGameClient->m_Tas.ResetFollowPath();
-			}
-		}
 		else
 		{
 			m_StationaryTicks = distance(pLocal->m_Pos, m_LastLocal) < 10.0f ? m_StationaryTicks + 1 : 0;
@@ -418,9 +411,19 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 		Context.m_FollowPath = m_FollowState == 1;
 		if(Context.m_FollowPath)
 		{
-			if(!m_PathTarget || distance(Context.m_Target, *m_PathTarget) > 192.0f)
+			// A sharp reversal can leave the target near the old field goal.
+			// Check both the last observation and the cached goal.
+			constexpr float RepathDistance = 192.0f;
+			if(distance(Context.m_Target, m_LastTarget) > RepathDistance)
+				m_PathTarget.reset();
+			if(distance(Context.m_Target, m_PathTarget.value_or(vec2(-1, -1))) > RepathDistance)
 				m_PathTarget = Context.m_Target;
-			Context.m_pField = pGameClient->m_Tas.FollowPlayerField(*m_PathTarget);
+		}
+		m_LastTarget = Context.m_Target;
+		if(Context.m_FollowPath)
+		{
+			// Near the initial (-1,-1) goal the existing field is reused.
+			Context.m_pField = m_PathTarget ? pGameClient->m_Tas.FollowPlayerField(*m_PathTarget) : &pGameClient->m_Tas.FlowField();
 			if(!Context.m_pField)
 				return Input;
 		}

@@ -2,6 +2,7 @@
 
 #include <game/client/krx/replay_fake_aim.h>
 
+#include <base/hash.h>
 #include <base/io.h>
 #include <base/log.h>
 #include <base/str.h>
@@ -28,11 +29,50 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
+#include <memory>
 
 namespace OpenKrx
 {
 	namespace
 	{
+		// Publish only complete files and never replace an existing replay or
+		// backup, even if another conversion finishes between scanning and saving.
+		bool SaveNewReplayFile(IStorage *pStorage, const std::string &Path, const void *pData, unsigned Size)
+		{
+			namespace fs = std::filesystem;
+			char aFull[IO_MAX_PATH_LENGTH], aTemp[IO_MAX_PATH_LENGTH];
+			pStorage->GetCompletePath(IStorage::TYPE_SAVE, Path.c_str(), aFull, sizeof(aFull));
+			if(str_length(aFull) + 32 >= IO_MAX_PATH_LENGTH)
+				return false;
+			std::error_code Error;
+			const auto Target = fs::path(reinterpret_cast<const char8_t *>(aFull));
+			fs::create_directories(Target.parent_path(), Error);
+			if(Error)
+				return false;
+			IStorage::FormatTmpPath(aTemp, sizeof(aTemp), aFull);
+			const auto Temporary = fs::path(reinterpret_cast<const char8_t *>(aTemp));
+			if(!fs::create_directory(Temporary, Error))
+				return false;
+			str_append(aTemp, "/data");
+			const auto FilePath = Temporary / "data";
+			bool Saved = false;
+			if(IOHANDLE File = io_open(aTemp, IOFLAG_WRITE))
+			{
+				const bool Wrote = io_write(File, pData, Size) == Size;
+				if(io_close(File) == 0 && Wrote)
+				{
+					fs::create_hard_link(FilePath, Target, Error);
+					// Some volumes do not support hard links. The default copy
+					// mode also fails if the destination already exists.
+					Saved = !Error || fs::copy_file(FilePath, Target, Error);
+				}
+				fs::remove(FilePath, Error);
+			}
+			fs::remove(Temporary, Error);
+			return Saved;
+		}
+
 		bool Frozen(const CCharacter *pCharacter)
 		{
 			return pCharacter && (pCharacter->m_FreezeTime > 0 || pCharacter->Core()->m_DeepFrozen || pCharacter->Core()->m_IsInFreeze);
@@ -188,6 +228,8 @@ namespace OpenKrx
 		m_Replay = {};
 		ClearSnapshots();
 		m_PlaybackTick = 0;
+		m_LastPlaybackGameTick = -1;
+		m_PlaybackWasActive = false;
 		GameClient()->m_Aimbot.ResetTasAim();
 		GameClient()->m_RescueBots.ResetTasAim();
 		m_StartTick = m_FinishTick = 0;
@@ -399,7 +441,14 @@ namespace OpenKrx
 					GameClient()->SendKill();
 				Message("TAS: Auto replay restarting!");
 			}
+			const bool PlaybackRequested = g_Config.m_KrxLoadReplay != 0;
 			Playback();
+			auto &Input = Controls.m_aInputData[Slot];
+			if(PlaybackRequested && !Input.m_TargetX && !Input.m_TargetY)
+			{
+				Input.m_TargetX = 1;
+				Controls.m_aMousePos[Slot].x = 1.0f;
+			}
 			return false;
 		}
 		g_Config.m_KrxTasAutoReplay = 0;
@@ -796,8 +845,8 @@ namespace OpenKrx
 		m_pWorld.reset();
 		m_pPreviousWorld.reset();
 		m_pInitialWorld.reset();
-		// New361ba0 records the two absolute control slots;35ae60 rebuilds
-		// from localIds[0], independently of which tee is currently selected.
+		// Keep the same absolute track mapping for recording and playback,
+		// even when the dummy is selected while opening the file.
 		m_aReplayInputSlots = {0, 1};
 		m_aIds = {GameClient()->m_aLocalIds[0], GameClient()->m_aLocalIds[1]};
 		str_copy(g_Config.m_KrxReplayFileDescription, m_Replay.m_Description.c_str());
@@ -806,19 +855,20 @@ namespace OpenKrx
 		{
 			InitializeWorld(Source, true);
 			bool Valid = m_pWorld->GetCharacterById(m_aIds[0]) != nullptr;
+			const int Tracks = m_pWorld->GetCharacterById(m_aIds[1]) ? 2 : 1;
 			bool SnapshotLimit = false;
 			for(size_t I = 0; Valid && I < m_Replay.m_aFrames[0].size(); ++I)
 			{
 				std::array<CNetObj_PlayerInput, 2> aInputs{};
 				unsigned InputMask = 0;
-				for(int Slot = 0; Slot < 2; ++Slot)
+				for(int Slot = 0; Slot < Tracks; ++Slot)
 					if(I < m_Replay.m_aFrames[Slot].size())
 					{
 						aInputs[m_aReplayInputSlots[Slot]] = m_Replay.m_aFrames[Slot][I].m_Input;
 						InputMask |= 1u << m_aReplayInputSlots[Slot];
 					}
 				Step(aInputs, false, false, 2, InputMask);
-				for(int Slot = 0; Slot < 2; ++Slot)
+				for(int Slot = 0; Slot < Tracks; ++Slot)
 					if(I < m_Replay.m_aFrames[Slot].size())
 					{
 						const auto *pCharacter = m_pWorld->GetCharacterById(m_aIds[Slot]);
@@ -960,31 +1010,35 @@ namespace OpenKrx
 					break;
 				if(!str_endswith(Name.c_str(), ".json"))
 					continue;
-				const std::string Target = "replays/" + Name.substr(0, Name.size() - 5) + ".tas";
+				std::string Source;
+				if(!MakePath(Name.c_str(), Source, false))
+					continue;
+				const std::string Target = Source.substr(0, Source.size() - 5) + ".tas";
 				if(pStorage->FileExists(Target.c_str(), IStorage::TYPE_ALL))
 					continue;
-				char *pJson = pStorage->ReadFileStr(("replays/" + Name).c_str(), IStorage::TYPE_ALL);
+				std::unique_ptr<char, decltype(&free)> pJson(pStorage->ReadFileStr(Source.c_str(), IStorage::TYPE_ALL), free);
 				if(!pJson)
 					continue;
+				const std::string_view Text(pJson.get());
 				CReplay Replay;
 				std::string Error;
 				std::vector<unsigned char> vData;
-				const bool Valid = DecodeReplayJson(pJson, Replay, Error) && EncodeReplay(Replay, vData, Error);
-				free(pJson);
-				if(!Valid)
+				// 34e3f0 compresses the original bytes. Validate separately so
+				// unknown metadata and the original numeric precision survive.
+				if(!DecodeReplayJson(Text, Replay, Error) || !EncodeReplayJson(Text, vData, Error))
 					continue;
-				for(size_t Slash = Target.find('/'); Slash != std::string::npos; Slash = Target.find('/', Slash + 1))
-					pStorage->CreateFolder(Target.substr(0, Slash).c_str(), IStorage::TYPE_SAVE);
-				const std::string Temporary = Target + ".tmp";
-				IOHANDLE File = pStorage->OpenFile(Temporary.c_str(), IOFLAG_WRITE, IStorage::TYPE_SAVE);
-				if(!File)
+				const std::string Backup = "replays_backup/" + Name;
+				SHA256_DIGEST Digest;
+				if(!SaveNewReplayFile(pStorage, Backup, Text.data(), (unsigned)Text.size()) &&
+					(!pStorage->CalculateHashes(Backup.c_str(), IStorage::TYPE_SAVE, &Digest) || Digest != sha256(Text.data(), Text.size())))
+				{
+					log_error("tas", "Could not preserve original replay '%s' in backup", Name.c_str());
 					continue;
-				const bool Wrote = io_write(File, vData.data(), vData.size()) == vData.size();
-				const bool Closed = io_close(File) == 0;
-				if(Wrote && Closed && pStorage->RenameFile(Temporary.c_str(), Target.c_str(), IStorage::TYPE_SAVE))
+				}
+				if(SaveNewReplayFile(pStorage, Target, vData.data(), (unsigned)vData.size()))
 					++Converted;
 				else
-					pStorage->RemoveFile(Temporary.c_str(), IStorage::TYPE_SAVE);
+					log_error("tas", "Could not create converted replay '%s'", Target.c_str());
 			}
 			return Converted;
 		});

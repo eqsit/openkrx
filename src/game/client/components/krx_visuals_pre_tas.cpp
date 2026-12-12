@@ -43,7 +43,7 @@ namespace OpenKrx
 		bool Grounded = false;
 		if(Id >= 0 && Id < MAX_CLIENTS)
 		{
-			const vec2 Pos = GameClient()->m_aClients[Id].m_RenderPos;
+			const vec2 Pos = GameClient()->m_aClients[Id].m_Predicted.m_Pos;
 			Grounded = Collision()->CheckPoint(Pos + vec2(14, 19)) ||
 				   Collision()->CheckPoint(Pos + vec2(-14, 19)) ||
 				   (Collision()->GetMoveRestrictions(Pos + vec2(0, 18), 0.0f) & CANTMOVE_DOWN);

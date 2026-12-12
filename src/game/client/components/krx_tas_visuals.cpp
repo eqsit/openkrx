@@ -322,23 +322,21 @@ namespace OpenKrx
 		Graphics()->MapScreen(Graphics()->MapScreenToWorld(Camera.m_Center.x, Camera.m_Center.y, 100, 100, 100, 0, 0, Graphics()->ScreenAspect(), Camera.m_Zoom));
 		RenderFlowField();
 		if(g_Config.m_KrxLoadReplay && g_Config.m_KrxTasDrawPath)
-			for(const auto &vFrames : m_Replay.m_aFrames)
-				RenderPath(vFrames, g_Config.m_KrxTasDrawPathColor, g_Config.m_KrxTasDrawPathMode, g_Config.m_KrxTasDrawPathSegmented != 0);
+			for(int Slot = 0; Slot < 2; ++Slot)
+				if(m_aIds[Slot] >= 0 && m_aIds[Slot] < MAX_CLIENTS)
+					RenderPath(m_Replay.m_aFrames[Slot], g_Config.m_KrxTasDrawPathColor, g_Config.m_KrxTasDrawPathMode, g_Config.m_KrxTasDrawPathSegmented != 0);
 		if(g_Config.m_KrxTasDrawStartEndPos && m_Replay.m_aFrames[0].size() > 50)
 			for(int Slot = 0; Slot < 2; ++Slot)
 			{
 				const auto &vFrames = m_Replay.m_aFrames[Slot];
-				if(!vFrames.empty())
+				const int Id = m_aIds[Slot];
+				if(!vFrames.empty() && Id >= 0 && Id < MAX_CLIENTS)
 				{
-					const int Id = m_aIds[Slot];
 					const auto Marker = [&](vec2 Pos, int Emote, vec2 Aim) {
 						if(Pos == vec2(0, 0))
 							return;
-						if(Id >= 0 && Id < MAX_CLIENTS)
-						{
-							auto Info = GameClient()->m_aClients[Id].m_RenderInfo;
-							RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, Emote, Aim, Pos);
-						}
+						auto Info = GameClient()->m_aClients[Id].m_RenderInfo;
+						RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, Emote, Aim, Pos);
 						const vec2 aCorners[] = {Pos + vec2(-16, -16), Pos + vec2(16, -16), Pos + vec2(16, 16), Pos + vec2(-16, 16)};
 						for(int I = 0; I < 4; ++I)
 							Line(aCorners[I], aCorners[(I + 1) % 4], ColorRGBA(0, 1, 0, 1), 1);

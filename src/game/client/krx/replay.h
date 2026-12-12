@@ -28,6 +28,8 @@ namespace OpenKrx
 	// 2f5b70 / 2f2cf0: little endian JSON size followed by zlib level 9.
 	// Loading is transactional; a broken file cannot destroy the current run.
 	bool EncodeReplay(const CReplay &Replay, std::vector<unsigned char> &vBytes, std::string &Error);
+	// Compress already validated JSON without dropping legacy extension fields.
+	bool EncodeReplayJson(std::string_view Text, std::vector<unsigned char> &vBytes, std::string &Error);
 	bool DecodeReplay(const std::vector<unsigned char> &vBytes, CReplay &Replay, std::string &Error);
 	bool DecodeReplayJson(std::string_view Text, CReplay &Replay, std::string &Error);
 	uint32_t PackFentInput(const CNetObj_PlayerInput &Input);

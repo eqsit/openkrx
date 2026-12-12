@@ -1,5 +1,19 @@
 # Changes
 
+## v0.1.23
+
+- Release held actions when a key is released in a menu, chat or the console. Ignore keyboard repeat for toggle binds.
+- Validate a single TAS track when the dummy is absent. Collect completed flow field benchmarks even with the overlay hidden.
+- Keep replay metadata during JSON conversion, back up the original and skip existing files. Respect the playing state and selected path in the TAS editor.
+- Fix Quick Stop at ledges, Pilot follow updates, Fent jump costs and Avoid handling of death tiles and teleports.
+- Fix close hook targets, Hook Ride angles, dummy target filtering and the original aim for a direct Auto Unfreeze hit.
+
+Also included from v0.1.22
+
+- Default to Vulkan in the Linux and Windows x86-64 packages. Keep OpenGL available.
+- Reduce map and tuning copies in synchronous Avoid, Pilot, AutoEdge, and weapon prediction. Keep candidate order.
+- Validate both TAS tracks concurrently during Remove Useless and avoid waiting for a queued task to start.
+
 ## v0.1.22
 
 - Default to Vulkan in the Linux and Windows x86-64 packages. Keep OpenGL available.

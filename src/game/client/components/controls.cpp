@@ -499,7 +499,7 @@ int CControls::SnapInput(int *pData)
 		bool KrxGrounded = false;
 		if(g_Config.m_KrxQuickStop && g_Config.m_KrxQuickStopGrounded && KrxClientId >= 0 && KrxClientId < MAX_CLIENTS)
 		{
-			const vec2 Pos = GameClient()->m_aClients[KrxClientId].m_RenderPos;
+			const vec2 Pos = GameClient()->m_aClients[KrxClientId].m_Predicted.m_Pos;
 			KrxGrounded = Collision()->CheckPoint(round_to_int(Pos.x + 14.0f), round_to_int(Pos.y + 19.0f)) ||
 				      Collision()->CheckPoint(round_to_int(Pos.x - 14.0f), round_to_int(Pos.y + 19.0f)) ||
 				      (Collision()->GetMoveRestrictions(Pos + vec2(0, 18.0f), 0.0f) & CANTMOVE_DOWN);

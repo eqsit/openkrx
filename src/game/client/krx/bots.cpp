@@ -78,7 +78,7 @@ namespace OpenKrx
 			auto *pLocal = World.GetCharacterById(LocalId);
 			if(!pLocal)
 				return;
-			const float Radius = pGameClient->m_aTuning[g_Config.m_ClDummy].m_HookLength + 56.0f;
+			const float Radius = pGameClient->m_aTuning[0].m_HookLength + 56.0f;
 			for(int Id = 0; Id < MAX_CLIENTS; ++Id)
 			{
 				auto *pCharacter = World.GetCharacterById(Id);
@@ -294,7 +294,7 @@ namespace OpenKrx
 		const vec2 Mouse = pGameClient->m_Controls.m_aMousePos[Slot];
 		const float StartAngle = std::atan2(Mouse.y, Mouse.x) - Fov * 0.5f;
 		const float Radius = pGameClient->m_Controls.GetMaxMouseDistance();
-		const float HookRange = pGameClient->m_aTuning[Slot].m_HookLength - 28.0f;
+		const float HookRange = pGameClient->m_aTuning[0].m_HookLength - 28.0f;
 		float BestLength = std::numeric_limits<float>::max();
 		vec2 Best(0, 0);
 		for(int Index = 0; Index < 150; ++Index)
@@ -362,7 +362,7 @@ namespace OpenKrx
 			if(pGameClient->Input()->KeyIsPressed(KEY_S))
 				Current.m_HookRidePosition.y += 3.5f;
 			CCollision *pCollision = pGameClient->Collision();
-			float Range = pGameClient->m_aTuning[Slot].m_HookLength;
+			float Range = pGameClient->m_aTuning[0].m_HookLength;
 			const int LastIndex = pCollision->GetPureMapIndex(Pos + vec2(Range, Range));
 			vec2 Best(0, 0);
 			for(int Index = 0; Index < LastIndex; ++Index)
@@ -376,7 +376,8 @@ namespace OpenKrx
 				if(Dist > Range)
 					continue;
 				const vec2 Delta = Point - Pos;
-				const float Degrees = std::atan2(Delta.y, Delta.x) * 180.0f / pi + 90.0f;
+				// 31a38f wraps upper-left angles into the 270–360 degree range after the offset.
+				const float Degrees = angle(Delta) * 180.0f / pi + 90.0f;
 				if(Degrees > 45.0f && Degrees < 315.0f)
 					continue;
 				if(pCollision->IntersectLine(Pos, Point, nullptr, nullptr) == TILE_NOHOOK)

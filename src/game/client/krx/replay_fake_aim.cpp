@@ -50,19 +50,28 @@ namespace OpenKrx
 			World.Tick();
 			World.m_PredictedEvents.clear();
 		}
-		// 35cd80: an edit is safe only if all remaining recorded positions match.
-		bool ValidateSuffix(const CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds, size_t Begin, bool ReportMismatch = false, const CFrameEdits &aEdits = {}, CCollision *pCollision = nullptr)
+		enum class EValidationScope
+		{
+			ALL_TRACKS,
+			PLAYBACK,
+		};
+
+		bool ValidateSuffix(const CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds, size_t Begin, bool ReportMismatch = false, const CFrameEdits &aEdits = {}, CCollision *pCollision = nullptr, EValidationScope Scope = EValidationScope::ALL_TRACKS)
 		{
 			CGameWorld World;
 			World.CopyWorldIsolated(&Initial);
 			if(pCollision)
 				World.RebindCollision(pCollision);
 			World.m_WorldConfig.m_KrxPrediction = true;
-			const size_t End = std::max(Replay.m_aFrames[0].size(), Replay.m_aFrames[1].size());
+			// Load and playback end with the main track. Edits must still
+			// preserve every recorded position, including the dummy tail.
+			const bool Playback = Scope == EValidationScope::PLAYBACK;
+			const size_t End = Playback ? Replay.m_aFrames[0].size() : std::max(Replay.m_aFrames[0].size(), Replay.m_aFrames[1].size());
+			const int Tracks = Playback && !World.GetCharacterById(aIds[1]) ? 1 : 2;
 			for(size_t I = Begin; I < End; ++I)
 			{
 				Tick(World, aIds, Replay, I, I == Begin ? aEdits : CFrameEdits{});
-				for(int Slot = 0; Slot < 2; ++Slot)
+				for(int Slot = 0; Slot < Tracks; ++Slot)
 					if(I < Replay.m_aFrames[Slot].size())
 					{
 						const auto *pCharacter = World.GetCharacterById(aIds[Slot]);
@@ -84,7 +93,7 @@ namespace OpenKrx
 
 	bool ValidateReplayPositions(const CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds)
 	{
-		return !Replay.m_aFrames[0].empty() && ValidateSuffix(Replay, Initial, aIds, 0, true);
+		return !Replay.m_aFrames[0].empty() && ValidateSuffix(Replay, Initial, aIds, 0, true, {}, nullptr, EValidationScope::PLAYBACK);
 	}
 
 	bool RemoveReplayUselessMoves(CReplay &Replay, const CGameWorld &Initial, const std::array<int, 2> &aIds, IEngine *pEngine)
