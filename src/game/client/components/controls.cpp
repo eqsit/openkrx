@@ -481,9 +481,21 @@ int CControls::SnapInput(int *pData)
 		TracePipelineStart = g_Config.m_AvoidDebug ? time_get_nanoseconds().count() : 0;
 		TraceRaw = m_aInputData[g_Config.m_ClDummy];
 		TraceEvaluated = true;
+		bool KrxGrounded = false;
+		if(g_Config.m_KrxQuickStop && g_Config.m_KrxQuickStopGrounded && KrxClientId >= 0 && KrxClientId < MAX_CLIENTS)
+		{
+			const vec2 Pos = GameClient()->m_aClients[KrxClientId].m_Predicted.m_Pos;
+			KrxGrounded = Collision()->CheckPoint(round_to_int(Pos.x + 14.0f), round_to_int(Pos.y + 19.0f)) ||
+				      Collision()->CheckPoint(round_to_int(Pos.x - 14.0f), round_to_int(Pos.y + 19.0f)) ||
+				      (Collision()->GetMoveRestrictions(Pos + vec2(0, 18.0f), 0.0f) & CANTMOVE_DOWN);
+		}
+		const bool KrxCanBrake = g_Config.m_KrxQuickStop && pKrxCharacter && Client()->State() == IClient::STATE_ONLINE &&
+					 (m_aInputData[KrxSlot].m_PlayerFlags & PLAYERFLAG_PLAYING) && !GameClient()->m_Snap.m_SpecInfo.m_Active &&
+					 !OpenKrx::IsKrxCharacterFrozen(GameClient(), KrxClientId);
+		OpenKrx::CQuickStop QuickStop{GameClient()->m_PredictedChar.m_Vel.x, KrxCanBrake && (!g_Config.m_KrxQuickStopGrounded || KrxGrounded)};
 		m_aInputData[g_Config.m_ClDummy] = GameClient()->m_Avoid.AdjustInput(
 			GameClient(), m_aInputData[g_Config.m_ClDummy],
-			GameClient()->m_aLocalIds[g_Config.m_ClDummy], m_aMousePos[g_Config.m_ClDummy], m_aPhysicalHook[g_Config.m_ClDummy] != 0);
+			GameClient()->m_aLocalIds[g_Config.m_ClDummy], m_aMousePos[g_Config.m_ClDummy], m_aPhysicalHook[g_Config.m_ClDummy] != 0, QuickStop);
 		TraceAvoid = m_aInputData[g_Config.m_ClDummy];
 		m_aInputData[KrxSlot] = GameClient()->m_PilotBot.AdjustInput(GameClient(), m_aInputData[KrxSlot], KrxClientId);
 		m_aInputData[KrxSlot] = GameClient()->m_ClassicAvoid.AdjustInput(GameClient(), m_aInputData[KrxSlot], KrxClientId);
@@ -498,20 +510,7 @@ int CControls::SnapInput(int *pData)
 		GameClient()->m_KrxMisc.AfterAvoid(GameClient());
 		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.AutoJumpSave(GameClient(), m_aInputData[KrxSlot]);
 		m_aInputData[KrxSlot] = GameClient()->m_MediumBots.Balance(GameClient(), m_aInputData[KrxSlot]);
-		// Original 26d2d0 applies PixelWalk and QuickStop after Avoid.
-		bool KrxGrounded = false;
-		if(g_Config.m_KrxQuickStop && g_Config.m_KrxQuickStopGrounded && KrxClientId >= 0 && KrxClientId < MAX_CLIENTS)
-		{
-			const vec2 Pos = GameClient()->m_aClients[KrxClientId].m_Predicted.m_Pos;
-			KrxGrounded = Collision()->CheckPoint(round_to_int(Pos.x + 14.0f), round_to_int(Pos.y + 19.0f)) ||
-				      Collision()->CheckPoint(round_to_int(Pos.x - 14.0f), round_to_int(Pos.y + 19.0f)) ||
-				      (Collision()->GetMoveRestrictions(Pos + vec2(0, 18.0f), 0.0f) & CANTMOVE_DOWN);
-		}
-		const bool KrxCanBrake = pKrxCharacter && Client()->State() == IClient::STATE_ONLINE &&
-					 (m_aInputData[KrxSlot].m_PlayerFlags & PLAYERFLAG_PLAYING) && !GameClient()->m_Snap.m_SpecInfo.m_Active &&
-					 !OpenKrx::IsKrxCharacterFrozen(GameClient(), KrxClientId);
-		m_aKrxInput[0].ApplyLate(m_aInputData[KrxSlot], GameClient()->m_PredictedChar.m_Vel.x,
-			KrxCanBrake, KrxGrounded, g_Config.m_KrxPixelWalk, g_Config.m_KrxQuickStop, g_Config.m_KrxQuickStopGrounded);
+		m_aKrxInput[0].ApplyLate(m_aInputData[KrxSlot], g_Config.m_KrxPixelWalk, QuickStop);
 
 		m_aInputData[KrxSlot] = GameClient()->m_RescueBots.AdjustAutoUnfreeze(GameClient(), m_aInputData[KrxSlot], KrxClientId);
 

@@ -8,6 +8,7 @@
 #include <engine/graphics.h>
 
 #include <game/client/gameclient.h>
+#include <game/client/krx_input.h>
 #include <game/client/prediction/entities/character.h>
 #include <game/collision.h>
 #include <game/mapitems.h>
@@ -157,7 +158,7 @@ namespace OpenKrx
 		m_OwnsHook = false;
 	}
 
-	CNetObj_PlayerInput CAvoid::AdjustInput(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, vec2 MouseAim, bool ManualHook)
+	CNetObj_PlayerInput CAvoid::AdjustInput(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, vec2 MouseAim, bool ManualHook, CQuickStop &QuickStop)
 	{
 		m_Diagnostic = {};
 		m_Diagnostic.m_ManualHook = ManualHook;
@@ -208,6 +209,8 @@ namespace OpenKrx
 		// the current fire counter, otherwise the old odd counter can latch fire
 		// after Rocket has already retired its release timer.
 		m_Planner.SynchronizeFireCounter(Input.m_Fire);
+		// Blatant may deliberately choose neutral to coast past a freeze tile.
+		QuickStop.Apply(Input);
 		auto Decision = m_Planner.Decide(*pSimulation, Input, MouseAim);
 		m_Diagnostic.m_Proposed = Decision;
 		int DecisionLife = m_Planner.LastDecisionLife();

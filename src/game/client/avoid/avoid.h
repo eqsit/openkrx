@@ -10,6 +10,8 @@ class CGameClient;
 
 namespace OpenKrx
 {
+	struct CQuickStop;
+
 	// Glue between DDNet's input/render loop and the recovered KRX planner.
 	class CAvoid
 	{
@@ -34,7 +36,7 @@ namespace OpenKrx
 		const CDiagnostic &Diagnostic() const { return m_Diagnostic; }
 		// Called inside CControls::SnapInput after preparing player input and before
 		// send detection/last-input bookkeeping, matching KRX's overridden SnapInput.
-		CNetObj_PlayerInput AdjustInput(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, vec2 MouseAim, bool ManualHook);
+		CNetObj_PlayerInput AdjustInput(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId, vec2 MouseAim, bool ManualHook, CQuickStop &QuickStop);
 		bool Active() const;
 
 		CBlatantPlanner &Planner() { return m_Planner; }

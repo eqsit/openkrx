@@ -8,6 +8,21 @@
 
 namespace OpenKrx
 {
+	// One per input packet. Once the planner has seen the brake, its output
+	// must not be interpreted as a second request to stop.
+	struct CQuickStop
+	{
+		float m_VelocityX;
+		bool m_Pending;
+
+		void Apply(CNetObj_PlayerInput &Input)
+		{
+			if(m_Pending && Input.m_Direction == 0)
+				Input.m_Direction = m_VelocityX > 1.0f ? -1 : (m_VelocityX < -1.0f ? 1 : 0);
+			m_Pending = false;
+		}
+	};
+
 	// Leaf input consumers recovered from the supplied image: be580, beae0,
 	// bffd0, c05b0, c0600 and bf310. New KRX3193a0/31a660/31aef0
 	// retain process-wide latches shared by both controlled slots.
@@ -74,8 +89,7 @@ namespace OpenKrx
 			ApplyHookSpam(Input, HookSpam);
 		}
 
-		void ApplyLate(CNetObj_PlayerInput &Input, float VelocityX, bool CanMove, bool Grounded,
-			bool PixelWalk, bool QuickStop, bool GroundOnly)
+		void ApplyLate(CNetObj_PlayerInput &Input, bool PixelWalk, CQuickStop &QuickStop)
 		{
 			if(PixelWalk)
 			{
@@ -89,8 +103,14 @@ namespace OpenKrx
 				else
 					m_PixelWalkLatch = false;
 			}
-			if(QuickStop && CanMove && (!GroundOnly || Grounded) && Input.m_Direction == 0)
-				Input.m_Direction = VelocityX > 1.0f ? -1 : (VelocityX < -1.0f ? 1 : 0);
+			QuickStop.Apply(Input);
+		}
+
+		void ApplyLate(CNetObj_PlayerInput &Input, float VelocityX, bool CanMove, bool Grounded,
+			bool PixelWalk, bool QuickStop, bool GroundOnly)
+		{
+			CQuickStop Brake{VelocityX, QuickStop && CanMove && (!GroundOnly || Grounded)};
+			ApplyLate(Input, PixelWalk, Brake);
 		}
 		// Standalone fixture adapter. Production keeps the recovered stages
 		// separated by Avoid and the other original coordinator consumers.
