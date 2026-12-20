@@ -50,6 +50,23 @@ namespace OpenKrx
 		bool m_OwnsHook = false;
 	};
 
+	enum class EAvoidGate
+	{
+		Pass,
+		InvalidId,
+		Offline,
+		InvalidSimulation,
+		NotPlaying,
+		AfkProtection,
+		SuperFreezeTile,
+		Spectating,
+		AuthoritativeFrozen,
+	};
+	const char *AvoidGateReason(EAvoidGate Gate);
+	EAvoidGate AvoidGate(CGameClient *pGameClient, int ClientId, const CNetObj_PlayerInput &Input);
+	bool IsAvoidSpectator(CGameClient *pGameClient, int ClientId);
+	bool HasAvoidSnapshot(CGameClient *pGameClient);
+
 	CBlatantSettings SettingsFromConfig();
 }
 

@@ -1,4 +1,5 @@
 #include "pilot_bot.h"
+#include "avoid.h"
 #include "rocket_save.h"
 
 #include <engine/engine.h>
@@ -68,7 +69,7 @@ bool SafeStep(CGameWorld &World, int Id, const CNetObj_PlayerInput &Input, bool 
 	const auto *pLocal = World.GetCharacterById(Id);
 	// 317f80 reads persistent FreezeTime, not IsInFreeze; Pilot additionally
 	// rejects raw game-layer death at the post-tick position (33ba40).
-	return pLocal->m_FreezeTime <= 0 && (Edge || World.Collision()->GetTileIndex(World.Collision()->GetPureMapIndex(pLocal->m_Pos)) != TILE_DEATH);
+	return pLocal->m_FreezeTime <= 0 && (Edge || World.Collision()->GetTileIndex(World.Collision()->GetPureMapIndex(vec2((int)pLocal->m_Pos.x, (int)pLocal->m_Pos.y))) != TILE_DEATH);
 }
 
 vec2 GuidedDirection(const CMovementSequenceSearch::CContext &Context, vec2 Position, bool &Guided)
@@ -240,7 +241,7 @@ float ScoreSequence(const CMovementSequenceSearch::CContext &Context, const std:
 		if(!Step(Copy, Context.m_Id, Input))
 			return -1;
 		const auto *pLocal = Copy.GetCharacterById(Context.m_Id);
-		if(Validate && (pLocal->m_FreezeTime > 0 || (!Context.m_Edge && Copy.Collision()->GetTileIndex(Copy.Collision()->GetPureMapIndex(pLocal->m_Pos)) == TILE_DEATH)))
+		if(Validate && (pLocal->m_FreezeTime > 0 || (!Context.m_Edge && Copy.Collision()->GetTileIndex(Copy.Collision()->GetPureMapIndex(vec2((int)pLocal->m_Pos.x, (int)pLocal->m_Pos.y))) == TILE_DEATH)))
 			return -1;
 		if(!Context.m_Edge)
 		{
@@ -335,17 +336,9 @@ void CPilotBot::OnReset()
 
 CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_PlayerInput Input, int ClientId)
 {
-	if(g_Config.m_AvoidAgentType != 4 || !g_Config.m_AvoidFreeze || ClientId < 0 || pGameClient->Client()->State() != IClient::STATE_ONLINE || !(Input.m_PlayerFlags & PLAYERFLAG_PLAYING) || pGameClient->m_Snap.m_SpecInfo.m_Active || !pGameClient->m_Snap.m_pLocalCharacter)
+	if(g_Config.m_AvoidAgentType != 4 || !g_Config.m_AvoidFreeze)
 		return Input;
-	if(pGameClient->m_PreTasVisuals.ShouldSuspendAvoid())
-		return Input;
-	const auto *pPredicted = pGameClient->KrxPredictedWorld().GetCharacterById(ClientId);
-	if(!pPredicted)
-		return Input;
-	const vec2 GatePos((int)pPredicted->m_Pos.x, (int)pPredicted->m_Pos.y);
-	if(pGameClient->m_aClients[ClientId].m_Super && pGameClient->Collision()->GetTileIndex(pGameClient->Collision()->GetPureMapIndex(GatePos)) == TILE_FREEZE)
-		return Input;
-	if(IsKrxCharacterFrozen(pGameClient, ClientId))
+	if(AvoidGate(pGameClient, ClientId, Input) != EAvoidGate::Pass)
 		return Input;
 	const int Mode = g_Config.m_AvoidPilotBotMode;
 	if(m_ClientId != ClientId || m_Slot != g_Config.m_ClDummy)

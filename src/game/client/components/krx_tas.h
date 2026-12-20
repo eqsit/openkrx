@@ -95,6 +95,7 @@ namespace OpenKrx
 		std::atomic<bool> m_AnalysisCancel{false};
 		std::string m_Status, m_OverwriteName;
 		bool m_WasRecording = false, m_RewindHeld = false, m_ForwardHeld = false;
+		bool m_WorldEffects = false;
 		bool m_PlaybackWasActive = false;
 		int m_PlaybackTick = 0, m_LastPlaybackGameTick = -1;
 		int64_t m_LastStep = 0, m_LastAutoSave = 0;
@@ -115,10 +116,7 @@ namespace OpenKrx
 		};
 		std::future<CPathResult> m_PathFuture;
 		std::shared_ptr<std::atomic<bool>> m_pPathCancel;
-		CFlowField m_FollowField;
 		std::optional<vec2> m_FollowGoal;
-		std::future<CFlowField> m_FollowFuture;
-		std::shared_ptr<std::atomic<bool>> m_pFollowCancel;
 		int m_LastLightTiles = -1, m_LastLightRadius = -1;
 		std::shared_ptr<IHttpRequest> m_pVaultRequest;
 		std::string m_VaultSha;

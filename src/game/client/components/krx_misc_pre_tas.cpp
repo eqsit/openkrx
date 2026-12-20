@@ -590,11 +590,13 @@ void CKrxMiscPreTas::AutoVoteKick()
 	{
 		if(Target == LocalId || Target < 0 || Target >= MAX_CLIENTS || !GameClient()->m_aClients[Target].m_Active)
 		{
-			if(m_InvalidKickTarget != Target && g_Config.m_KrxNotifications)
+			if(m_InvalidKickTarget != Target)
 			{
 				char aWarning[96];
 				str_format(aWarning, sizeof(aWarning), "Invalid specific target ID for AutoVoteKick: %d", Target);
-				Notify(1, "AutoVote", aWarning);
+				if(g_Config.m_KrxNotifications)
+					Notify(1, "AutoVote", aWarning);
+				Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "AutoVote", aWarning);
 				m_InvalidKickTarget = Target;
 			}
 			return;

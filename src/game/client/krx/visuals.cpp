@@ -453,7 +453,7 @@ namespace OpenKrx
 				continue;
 			History[Tick % 200] = {ClientData.m_RenderPos, Tick};
 			std::vector<CTrailPoint> Points;
-			const int Length = std::clamp(g_Config.m_ClTeeTrailLength, 5, 200);
+			const int Length = std::clamp(g_Config.m_ClTeeTrailLength, 1, 200);
 			const int Count = std::min(200, Length + (ClientData.m_IsPredicted ? 0 : 2));
 			for(int Age = 0; Age < Count; ++Age)
 			{

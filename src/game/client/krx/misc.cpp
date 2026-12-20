@@ -151,16 +151,30 @@ namespace OpenKrx
 		const int64_t Now = time_get();
 		const int64_t Frequency = time_freq();
 		// 0x14026d2d0 calls the authoritative b4450 frozen predicate, not a
-		// predicted collision. Send once per continuous frozen period.
+		// predicted collision. Bounded retry: first attempt, then one retry
+		// after one second while frozen; wait for unfreeze before trying again.
 		const bool Frozen = pGameClient->m_Snap.m_pLocalCharacter &&
 				    !pGameClient->m_Snap.m_SpecInfo.m_Active && IsKrxCharacterFrozen(pGameClient, ClientId);
-		if(g_Config.m_KrxKillOnFreeze && Frozen && !State.m_WasFrozen)
+		if(!g_Config.m_KrxKillOnFreeze || !Frozen)
+		{
+			State.m_WasFrozen = false;
+			State.m_KillOnFreezeRetried = false;
+			State.m_LastKillOnFreeze = -1;
+		}
+		else if(!State.m_WasFrozen)
 		{
 			// Original 0x140210700 also sends to the other connection when
 			// copy-moves is enabled; use the shared DDNet sender for both.
 			pGameClient->SendKill();
+			State.m_WasFrozen = true;
+			State.m_KillOnFreezeRetried = false;
+			State.m_LastKillOnFreeze = Now;
 		}
-		State.m_WasFrozen = g_Config.m_KrxKillOnFreeze && Frozen;
+		else if(!State.m_KillOnFreezeRetried && State.m_LastKillOnFreeze >= 0 && Now - State.m_LastKillOnFreeze >= Frequency)
+		{
+			pGameClient->SendKill();
+			State.m_KillOnFreezeRetried = true;
+		}
 		pGameClient->m_KrxMovementPreTas.FindTunes();
 
 		// 0x1402bb4d0: move the mouse by independent uniform [1,50] steps,

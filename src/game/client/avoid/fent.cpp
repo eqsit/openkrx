@@ -1,4 +1,5 @@
 #include "fent.h"
+#include "avoid.h"
 #include "rocket_save.h"
 
 #include <engine/client.h>
@@ -479,7 +480,7 @@ namespace OpenKrx
 					if(pCharacter->m_FreezeTime > 0)
 						++FrozenTicks;
 					const vec2 Tile((float)(int)(pCharacter->Core()->m_Pos.x / 32.0f), (float)(int)(pCharacter->Core()->m_Pos.y / 32.0f));
-					if((!Settings.m_LightTiles && pCharacter->m_FreezeTime > 0) || (Settings.m_LightTiles && FrozenTicks > 250) || FinishPending || distance(Tile, Field.Goal() / 32.0f) <= 5)
+					if((!Settings.m_LightTiles && pCharacter->m_FreezeTime > 0) || (Settings.m_LightTiles && FrozenTicks > 250) || FinishPending || distance(Tile, Field.Goal()) <= 5)
 						goto Completed;
 					if(Best.m_Score == -1e9f)
 						FinishPending = true;
@@ -537,14 +538,7 @@ namespace OpenKrx
 		// The common agent dispatcher gates both new work and result publication.
 		// Temporary input/freeze gates preserve an already running search.
 		const auto &GateInput = GameClient()->m_Controls.m_aInputData[Slot];
-		const auto *pGateCharacter = GateId >= 0 && GateId < MAX_CLIENTS ? GameClient()->KrxPredictedWorld().GetCharacterById(GateId) : nullptr;
-		if(Client()->State() != IClient::STATE_ONLINE || !pGateCharacter ||
-			!(GateInput.m_PlayerFlags & PLAYERFLAG_PLAYING) || GameClient()->m_Snap.m_SpecInfo.m_Active ||
-			!GameClient()->m_Snap.m_pLocalCharacter || GameClient()->m_PreTasVisuals.ShouldSuspendAvoid() ||
-			IsKrxCharacterFrozen(GameClient(), GateId))
-			return;
-		const vec2 GatePos((int)pGateCharacter->m_Pos.x, (int)pGateCharacter->m_Pos.y);
-		if(GameClient()->m_aClients[GateId].m_Super && Collision()->GetTileIndex(Collision()->GetPureMapIndex(GatePos)) == TILE_FREEZE)
+		if(AvoidGate(GameClient(), GateId, GateInput) != EAvoidGate::Pass)
 			return;
 		if(m_Done.exchange(false))
 		{
@@ -610,13 +604,31 @@ namespace OpenKrx
 		}
 		else
 		{
-			Settings.m_Actions = g_Config.m_KrxFentQualitySetting == 2 ? 1000 : g_Config.m_KrxFentQualitySetting == 1 ? 160 :
-																    88;
-			Settings.m_Generations = g_Config.m_KrxFentQualitySetting == 2 ? 300 : Settings.m_Actions;
-			g_Config.m_KrxFentTicks = Settings.m_Ticks;
-			g_Config.m_KrxFentTweakerActions = Settings.m_Actions;
-			g_Config.m_KrxFentTweakerTicks = Settings.m_ActionTicks;
-			g_Config.m_KrxFentTweakerDosage = Settings.m_Generations;
+			const int Quality = g_Config.m_KrxFentQualitySetting;
+			if(Quality == 2)
+			{
+				Settings.m_Actions = 1000;
+				Settings.m_Generations = 300;
+			}
+			else if(Quality == 1)
+			{
+				Settings.m_Actions = 160;
+				Settings.m_Generations = 160;
+			}
+			else if(Quality == 0)
+			{
+				Settings.m_Actions = 88;
+				Settings.m_Generations = 88;
+			}
+			else
+				Settings.m_Actions = Settings.m_ActionTicks = Settings.m_Generations = 0;
+			if(Quality >= 0 && Quality <= 2)
+			{
+				g_Config.m_KrxFentTicks = Settings.m_Ticks;
+				g_Config.m_KrxFentTweakerActions = Settings.m_Actions;
+				g_Config.m_KrxFentTweakerTicks = Settings.m_ActionTicks;
+				g_Config.m_KrxFentTweakerDosage = Settings.m_Generations;
+			}
 		}
 		Settings.m_LightTiles = g_Config.m_KrxFentLightTile != 0;
 		Settings.m_MouseRadius = GameClient()->m_Controls.GetMaxMouseDistance();

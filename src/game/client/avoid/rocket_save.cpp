@@ -259,7 +259,7 @@ namespace OpenKrx
 			const CImmediateWeaponSwitch *m_pImmediateSwitch;
 
 		public:
-			CWorldRocketProbe(const CGameWorld &Source, int ClientId, int ReleaseModulo = 1, int ReleaseClock = 0,
+			CWorldRocketProbe(const CGameWorld &Source, int ClientId, int ReleaseModulo = 0, int ReleaseClock = 0,
 				const CImmediateWeaponSwitch *pImmediateSwitch = nullptr) :
 				m_Source(Source), m_ClientId(ClientId), m_ReleaseModulo(ReleaseModulo), m_ReleaseClock(ReleaseClock),
 				m_pImmediateSwitch(pImmediateSwitch) {}
@@ -295,12 +295,17 @@ namespace OpenKrx
 			{
 				CGameWorld Shot;
 				Shot.CopyWorldIsolated(&m_Source);
+				// The ordinary scan ranks survival under a fixed input. Only the
+				// immediate switch, manual rescue and boost extensions model a timed grenade pulse.
+				if(m_ReleaseModulo == 0)
+					return Life(Shot, m_ClientId, ShotInput, 21);
 				Shot.m_WorldConfig.m_KrxPrediction = true;
 				const auto *pCharacter = Shot.GetCharacterById(m_ClientId);
 				if(!pCharacter)
 					return -1;
 				const int PreviousAttack = pCharacter->GetAttackTick();
 				auto Input = ShotInput;
+				Input.m_WantedWeapon = WEAPON_GRENADE + 1;
 				if(m_pImmediateSwitch)
 					m_pImmediateSwitch->Apply(Input);
 				bool Fired = false;
@@ -348,8 +353,7 @@ namespace OpenKrx
 	{
 		if(Ready || !Decision.m_Fired)
 			return Decision;
-		// Keep the triggered weapon preparation, but never queue a shot (or a
-		// restored jump) whose safety depended on keeping Fire through reload.
+		// Prepare the weapon without firing the wrong weapon or jumping early.
 		Decision.m_Input = Original;
 		Decision.m_Input.m_WantedWeapon = WEAPON_GRENADE + 1;
 		Decision.m_Fired = false;
@@ -395,8 +399,7 @@ namespace OpenKrx
 		Result.m_Input = Input;
 		Result.m_BaselineLife = BaselineLife;
 		auto Shot = Input;
-		Shot.m_Fire = (Shot.m_Fire + 1) & INPUT_STATE_MASK;
-		Shot.m_WantedWeapon = WEAPON_GRENADE + 1;
+		++Shot.m_Fire;
 		Result.m_Triggered = true;
 		Result.m_Input.m_WantedWeapon = WEAPON_GRENADE + 1;
 		struct CScored
@@ -483,7 +486,8 @@ namespace OpenKrx
 		float MouseRadius, bool ManualJump, bool CanFire, int ReleaseModulo, int ReleaseClock,
 		const CImmediateWeaponSwitch *pImmediateSwitch)
 	{
-		const CWorldRocketProbe Probe(World, ClientId, ReleaseModulo, ReleaseClock, pImmediateSwitch);
+		const bool TimedPulse = ManualJump || pImmediateSwitch != nullptr;
+		const CWorldRocketProbe Probe(World, ClientId, TimedPulse ? ReleaseModulo : 0, ReleaseClock, pImmediateSwitch);
 		// An already flying grenade can support the manual jump even while the
 		// original release state prevents firing again. Do not invent a shot.
 		if(ManualJump && Input.m_Jump == 0)
@@ -660,6 +664,7 @@ namespace OpenKrx
 		PrepareRocketWorld(pGameClient, Snapshot);
 		const auto Start = std::chrono::steady_clock::now();
 		thread_local std::mt19937 Generator(std::random_device{}());
+		const bool TimedPulse = ManualJump;
 		const auto ImmediateSwitch = CanFire ? ImmediateWeaponSwitch(*pGameClient, ClientId, Input, WEAPON_GRENADE) : std::nullopt;
 		const int ReleaseModulo = ImmediateSwitch ? 1 : std::uniform_int_distribution<int>(1, 5)(Generator);
 		const int ReleaseClock = pGameClient->KrxGameWorld().GameTick();
@@ -668,7 +673,9 @@ namespace OpenKrx
 		if(Decision.m_Fired && !ImmediateSwitch && !pGameClient->m_Tas.Active())
 		{
 			const auto *pSnap = pGameClient->m_Snap.m_pLocalCharacter;
-			const bool Ready = pSnap->m_Weapon == WEAPON_GRENADE && RocketShotReady(Source.GetCharacterById(ClientId), pAuthoritative) &&
+			// Do not veto a held shot on reload alone. Keep the weapon check:
+			// direct input can still fire the pistol before WantedWeapon applies.
+			const bool Ready = (!TimedPulse || (pSnap->m_Weapon == WEAPON_GRENADE && RocketShotReady(Source.GetCharacterById(ClientId), pAuthoritative))) &&
 				WeaponOnDirectInput(Source, ClientId, Decision.m_Input) == WEAPON_GRENADE &&
 				WeaponOnDirectInput(pGameClient->KrxGameWorld(), ClientId, Decision.m_Input) == WEAPON_GRENADE;
 			Decision = RequireReadyShot(Decision, Input, Ready);

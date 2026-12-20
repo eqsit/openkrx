@@ -1,4 +1,5 @@
 #include "classic_agents.h"
+#include "avoid.h"
 
 #include "rocket_save.h"
 
@@ -449,27 +450,10 @@ namespace OpenKrx
 			m_Diagnostic.m_pGate = "disabled";
 			return Input;
 		}
-		if(ClientId < 0 || ClientId >= MAX_CLIENTS || pClient->Client()->State() != IClient::STATE_ONLINE ||
-			pClient->m_Snap.m_SpecInfo.m_Active || !pClient->m_Snap.m_pLocalCharacter || !(Input.m_PlayerFlags & PLAYERFLAG_PLAYING))
+		const EAvoidGate Gate = AvoidGate(pClient, ClientId, Input);
+		if(Gate != EAvoidGate::Pass)
 		{
-			m_Diagnostic.m_pGate = "not_playing";
-			return Input;
-		}
-		if(pClient->m_PreTasVisuals.ShouldSuspendAvoid() || IsKrxCharacterFrozen(pClient, ClientId))
-		{
-			m_Diagnostic.m_pGate = "afk_or_authoritative_frozen";
-			return Input;
-		}
-		const auto *pPredicted = pClient->KrxPredictedWorld().GetCharacterById(ClientId);
-		if(!pPredicted)
-		{
-			m_Diagnostic.m_pGate = "invalid_simulation";
-			return Input;
-		}
-		const vec2 Pos = pPredicted->m_Pos;
-		if(pClient->m_aClients[ClientId].m_Super && pClient->Collision()->GetTileIndex(pClient->Collision()->GetPureMapIndex(vec2((int)Pos.x, (int)Pos.y))) == TILE_FREEZE)
-		{
-			m_Diagnostic.m_pGate = "super_freeze_tile";
+			m_Diagnostic.m_pGate = AvoidGateReason(Gate);
 			return Input;
 		}
 		const auto &World = pClient->KrxPredictedWorld();

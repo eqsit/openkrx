@@ -586,7 +586,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 					g_Config.m_ClFrozenTeesText = (g_Config.m_ClFrozenTeesText != 2) + 1;
 			}
 		}
-		if(Card(Left, (g_Config.m_ClPlayerIndicator ? 225.0f : 65.0f) + (g_Config.m_ClIndicatorVariableDistance ? 40.0f : 0.0f), "Player Indicator"))
+		if(Card(Left, g_Config.m_ClPlayerIndicator ? 225.0f + (g_Config.m_ClIndicatorVariableDistance ? 40.0f : 0.0f) : 65.0f, "Player Indicator"))
 		{
 			Check(g_Config.m_ClPlayerIndicator, "Enable");
 			if(g_Config.m_ClPlayerIndicator)

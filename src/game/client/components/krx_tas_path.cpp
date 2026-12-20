@@ -31,9 +31,6 @@ namespace OpenKrx
 		m_pPathCancel.reset();
 		m_PathDirty = true;
 		ResetFollowPath();
-		if(m_FollowFuture.valid())
-			m_FollowFuture.get();
-		m_pFollowCancel.reset();
 	}
 	namespace
 	{
@@ -45,49 +42,24 @@ namespace OpenKrx
 
 	void CKrxTas::ResetFollowPath()
 	{
-		if(m_pFollowCancel)
-			m_pFollowCancel->store(true);
 		m_FollowGoal.reset();
-		m_FollowField = {};
 	}
 
 	const CFlowField *CKrxTas::FollowPlayerField(vec2 Goal)
 	{
-		// Consume pending editor changes before reusing a field for this goal.
+		// Consume pending editor changes before rebuilding the shared field.
 		UpdatePathFinding();
-		if(m_FollowGoal != Goal)
-		{
-			ResetFollowPath();
-			m_FollowGoal = Goal;
-		}
-		if(m_FollowFuture.valid())
-		{
-			if(m_FollowFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-				return nullptr;
-			auto Completed = m_FollowFuture.get();
-			if(!m_pFollowCancel->load())
-			{
-				m_FollowField = std::move(Completed);
-				m_pFollowCancel.reset();
-				return m_FollowField.Ready() ? &m_FollowField : nullptr;
-			}
-			m_pFollowCancel.reset();
-		}
-		if(m_FollowField.Width() != 0)
-			return m_FollowField.Ready() ? &m_FollowField : nullptr;
+		if(m_FollowGoal == Goal && m_FlowField.Ready() && m_FlowField.Goal() == Goal)
+			return &m_FlowField;
 		const int Width = m_FlowField.Width(), Height = m_FlowField.Height();
 		if(Width <= 0 || Height <= 0)
 			return nullptr;
 		std::vector<unsigned char> vBlocked, vFinishes;
 		PathTiles(vBlocked, vFinishes, Goal);
-		m_pFollowCancel = std::make_shared<std::atomic<bool>>(false);
-		m_FollowFuture = std::async(std::launch::async, [Width, Height, Goal, vBlocked = std::move(vBlocked), vFinishes = std::move(vFinishes), Cancel = m_pFollowCancel] {
-			CFlowField Field;
-			Field.Resize(Width, Height);
-			Field.BuildGoals({Goal}, vBlocked, vFinishes, Cancel.get());
-			return Field;
-		});
-		return nullptr;
+		if(!m_FlowField.BuildGoals({Goal}, vBlocked, vFinishes, nullptr))
+			return nullptr;
+		m_FollowGoal = Goal;
+		return &m_FlowField;
 	}
 
 	bool CKrxTas::PathTileBlocked(int Index, unsigned char EditorTile, bool TeleportGoal) const
@@ -256,11 +228,19 @@ namespace OpenKrx
 		PathTiles(vBlocked, vFinishes);
 		CFlowField Field;
 		Field.Resize(Width, Height);
+		// Snapshot editor and collision data on the main thread. The worker must
+		// not access the live map when the player edits tiles or disconnects.
+		std::vector<unsigned char> vBenchmarkMask;
+		if(g_Config.m_KrxFlowFieldBenchmark)
+		{
+			std::vector<unsigned char> vUnused;
+			PathTiles(vBenchmarkMask, vUnused, vec2(-1, -1));
+		}
 		std::vector<vec2> vMapFinishes;
 		if(g_Config.m_KrxFlowFieldBenchmark)
 			for(int Y = 0; Y < Height; ++Y)
 				for(int X = 0; X < Width; ++X)
-					if(!vBlocked[(size_t)Y * Width + X] && Tile(X, Y, TILE_FINISH))
+					if(Tile(X, Y, TILE_FINISH))
 						vMapFinishes.emplace_back(X * 32.0f, Y * 32.0f);
 		// Editor goals can exist on a map without a usable race finish.
 		if(g_Config.m_KrxFlowFieldBenchmark && vMapFinishes.empty())
@@ -271,7 +251,7 @@ namespace OpenKrx
 		m_pPathCancel = std::make_shared<std::atomic<bool>>(false);
 		const int BenchmarkRuns = g_Config.m_KrxFlowFieldBenchmark ? std::clamp(g_Config.m_KrxFlowFieldBenchmarkRuns, 1, 100) : 0;
 		g_Config.m_KrxFlowFieldBenchmark = 0;
-		m_PathFuture = std::async(std::launch::async, [BenchmarkRuns, Field = std::move(Field), vGoals = std::move(vGoals), vMapFinishes = std::move(vMapFinishes), vBlocked = std::move(vBlocked), vFinishes = std::move(vFinishes), Cancel = m_pPathCancel]() mutable {
+		m_PathFuture = std::async(std::launch::async, [vBenchmarkMask = std::move(vBenchmarkMask), BenchmarkRuns, Field = std::move(Field), vGoals = std::move(vGoals), vMapFinishes = std::move(vMapFinishes), vBlocked = std::move(vBlocked), vFinishes = std::move(vFinishes), Cancel = m_pPathCancel]() mutable {
 			CPathResult Result;
 			std::mt19937 Random;
 			if(BenchmarkRuns > 0 && !vMapFinishes.empty())
@@ -283,7 +263,7 @@ namespace OpenKrx
 				Probe.Resize(Field.Width(), Field.Height());
 				const vec2 Goal = vMapFinishes[CFent::Uniform(Random, (uint32_t)vMapFinishes.size())];
 				const auto Start = std::chrono::steady_clock::now();
-				if(!Probe.BuildGoals({Goal}, vBlocked, vFinishes, Cancel.get()))
+				if(!Probe.BuildGoals({Goal}, vBenchmarkMask, vFinishes, Cancel.get()))
 					break;
 				const auto End = std::chrono::steady_clock::now();
 				Result.m_vBenchmarkUs.push_back((double)std::chrono::duration_cast<std::chrono::microseconds>(End - Start).count());
@@ -354,9 +334,11 @@ namespace OpenKrx
 					if((Dx || Dy) && Cx + Dx >= 0 && Cy + Dy >= 0 && Cx + Dx < Width && Cy + Dy < Height && !vVisited[(size_t)(Cy + Dy) * Width + Cx + Dx])
 						Queue.push((Cy + Dy) * Width + Cx + Dx);
 		}
-		for(const auto &vFrames : m_Replay.m_aFrames)
-			for(size_t I = 1; I < vFrames.size(); ++I)
+		for(size_t I = 1; I < m_Replay.m_aFrames[0].size(); ++I)
+			for(const auto &vFrames : m_Replay.m_aFrames)
 			{
+				if(I >= vFrames.size())
+					continue;
 				const vec2 From = vFrames[I - 1].m_Position, To = vFrames[I].m_Position;
 				const float Length = distance(From, To);
 				if(Length == 0)

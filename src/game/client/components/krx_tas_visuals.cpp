@@ -106,9 +106,9 @@ namespace OpenKrx
 			{
 				const int Events = pCharacter->Core()->m_TriggeredEvents;
 				const vec2 Pos = pCharacter->Core()->m_Pos;
-				if(g_Config.m_KrxTasShowEffects && (Events & COREEVENT_AIR_JUMP))
-					GameClient()->m_Effects.AirJump(Pos, 1, g_Config.m_KrxTasUseSound ? 1 : 0);
-				if(g_Config.m_KrxTasUseSound)
+				if(m_WorldEffects && (Events & COREEVENT_AIR_JUMP))
+					GameClient()->m_Effects.AirJump(Pos, 1, 1);
+				if(m_WorldEffects)
 				{
 					if(Events & COREEVENT_GROUND_JUMP)
 						GameClient()->m_Sounds.PlayAt(CSounds::CHN_WORLD, SOUND_PLAYER_JUMP, 1, Pos);
@@ -122,14 +122,14 @@ namespace OpenKrx
 			}
 		for(const auto &Event : m_pWorld->m_PredictedEvents)
 		{
-			if(Event.m_EventId == NETEVENTTYPE_SOUNDWORLD && g_Config.m_KrxTasUseSound)
+			if(Event.m_EventId == NETEVENTTYPE_SOUNDWORLD && m_WorldEffects)
 				GameClient()->m_Sounds.PlayAt(CSounds::CHN_WORLD, Event.m_ExtraInfo, 1, Event.m_Pos);
-			if(g_Config.m_KrxTasShowEffects)
+			if(m_WorldEffects)
 			{
 				if(Event.m_EventId == NETEVENTTYPE_EXPLOSION)
 					GameClient()->m_Effects.Explosion(Event.m_Pos, 1);
 				else if(Event.m_EventId == NETEVENTTYPE_HAMMERHIT)
-					GameClient()->m_Effects.HammerHit(Event.m_Pos, 1, g_Config.m_KrxTasUseSound ? 1 : 0);
+					GameClient()->m_Effects.HammerHit(Event.m_Pos, 1, 1);
 				else if(Event.m_EventId == NETEVENTTYPE_DAMAGEIND)
 					GameClient()->m_Effects.DamageIndicator(Event.m_Pos, direction(Event.m_ExtraInfo / 256.0f), 1);
 			}

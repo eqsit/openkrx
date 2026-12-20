@@ -14,6 +14,11 @@
 
 // Character, "physical" player's part
 
+static bool UsesKrxPhysics(const CGameWorld *pWorld)
+{
+	return pWorld->m_WorldConfig.m_KrxPrediction;
+}
+
 void CCharacter::SetWeapon(int Weapon)
 {
 	if(Weapon == m_Core.m_ActiveWeapon)
@@ -863,7 +868,7 @@ void CCharacter::HandleTiles(int Index)
 		HandleSwitchTiles(MapIndex);
 
 	// freeze
-	if(((m_TileIndex == TILE_FREEZE) || (m_TileFIndex == TILE_FREEZE)) && !m_Core.m_Super && !m_Core.m_Invincible && !m_Core.m_DeepFrozen)
+	if(((m_TileIndex == TILE_FREEZE) || (m_TileFIndex == TILE_FREEZE)) && !m_Core.m_Super && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())) && !m_Core.m_DeepFrozen)
 	{
 		Freeze();
 	}
@@ -873,21 +878,21 @@ void CCharacter::HandleTiles(int Index)
 	}
 
 	// deep freeze
-	if(((m_TileIndex == TILE_DFREEZE) || (m_TileFIndex == TILE_DFREEZE)) && !m_Core.m_Super && !m_Core.m_Invincible && !m_Core.m_DeepFrozen)
+	if(((m_TileIndex == TILE_DFREEZE) || (m_TileFIndex == TILE_DFREEZE)) && !m_Core.m_Super && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())) && !m_Core.m_DeepFrozen)
 	{
 		m_Core.m_DeepFrozen = true;
 	}
-	else if(((m_TileIndex == TILE_DUNFREEZE) || (m_TileFIndex == TILE_DUNFREEZE)) && !m_Core.m_Super && !m_Core.m_Invincible && m_Core.m_DeepFrozen)
+	else if(((m_TileIndex == TILE_DUNFREEZE) || (m_TileFIndex == TILE_DUNFREEZE)) && !m_Core.m_Super && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())) && m_Core.m_DeepFrozen)
 	{
 		m_Core.m_DeepFrozen = false;
 	}
 
 	// live freeze
-	if(((m_TileIndex == TILE_LFREEZE) || (m_TileFIndex == TILE_LFREEZE)) && !m_Core.m_Super && !m_Core.m_Invincible)
+	if(((m_TileIndex == TILE_LFREEZE) || (m_TileFIndex == TILE_LFREEZE)) && !m_Core.m_Super && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())))
 	{
 		m_Core.m_LiveFrozen = true;
 	}
-	else if(((m_TileIndex == TILE_LUNFREEZE) || (m_TileFIndex == TILE_LUNFREEZE)) && !m_Core.m_Super && !m_Core.m_Invincible)
+	else if(((m_TileIndex == TILE_LUNFREEZE) || (m_TileFIndex == TILE_LUNFREEZE)) && !m_Core.m_Super && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())))
 	{
 		m_Core.m_LiveFrozen = false;
 	}
@@ -1143,31 +1148,31 @@ void CCharacter::HandleSwitchTiles(int MapIndex)
 		Switchers()[SwitchNumber].m_aType[Team()] = TILE_SWITCHCLOSE;
 		Switchers()[SwitchNumber].m_aLastUpdateTick[Team()] = GameWorld()->GameTick();
 	}
-	else if(SwitchType == TILE_FREEZE && Team() != TeamsCore()->TeamSuper() && !m_Core.m_Invincible)
+	else if(SwitchType == TILE_FREEZE && Team() != TeamsCore()->TeamSuper() && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())))
 	{
 		if(SwitchNumber == 0 || Switchers()[SwitchNumber].m_aStatus[Team()])
 		{
 			Freeze(SwitchDelay);
 		}
 	}
-	else if(SwitchType == TILE_DFREEZE && Team() != TeamsCore()->TeamSuper() && !m_Core.m_Invincible)
+	else if(SwitchType == TILE_DFREEZE && Team() != TeamsCore()->TeamSuper() && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())))
 	{
 		if(SwitchNumber == 0 || Switchers()[SwitchNumber].m_aStatus[Team()])
 			m_Core.m_DeepFrozen = true;
 	}
-	else if(SwitchType == TILE_DUNFREEZE && Team() != TeamsCore()->TeamSuper() && !m_Core.m_Invincible)
+	else if(SwitchType == TILE_DUNFREEZE && Team() != TeamsCore()->TeamSuper() && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())))
 	{
 		if(SwitchNumber == 0 || Switchers()[SwitchNumber].m_aStatus[Team()])
 			m_Core.m_DeepFrozen = false;
 	}
-	else if(SwitchType == TILE_LFREEZE && Team() != TeamsCore()->TeamSuper() && !m_Core.m_Invincible)
+	else if(SwitchType == TILE_LFREEZE && Team() != TeamsCore()->TeamSuper() && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())))
 	{
 		if(SwitchNumber == 0 || Switchers()[SwitchNumber].m_aStatus[Team()])
 		{
 			m_Core.m_LiveFrozen = true;
 		}
 	}
-	else if(SwitchType == TILE_LUNFREEZE && Team() != TeamsCore()->TeamSuper() && !m_Core.m_Invincible)
+	else if(SwitchType == TILE_LUNFREEZE && Team() != TeamsCore()->TeamSuper() && (!m_Core.m_Invincible || UsesKrxPhysics(GameWorld())))
 	{
 		if(SwitchNumber == 0 || Switchers()[SwitchNumber].m_aStatus[Team()])
 		{
@@ -1226,16 +1231,17 @@ void CCharacter::HandleTuneLayer()
 	m_Core.m_Tuning = *GetTuning(GetOverriddenTuneZone());
 	if(GameWorld()->m_WorldConfig.m_KrxPrediction && m_IsLocal)
 	{
-		// 218ab0: the last local tee updates the active world tuning slot.
+		// The last local tee updates the active world tuning slot.
 		GameWorld()->m_WorldConfig.m_KrxExplosionStrengthValid = true;
-		GameWorld()->m_WorldConfig.m_KrxExplosionStrength = GetTuning(m_TuneZone)->m_ExplosionStrength;
+		GameWorld()->m_WorldConfig.m_KrxExplosionStrength = m_Core.m_Tuning.m_ExplosionStrength;
 	}
 }
 
 void CCharacter::DDRaceTick()
 {
 	mem_copy(&m_Input, &m_SavedInput, sizeof(m_Input));
-	if(m_Core.m_LiveFrozen && !m_CanMoveInFreeze && !m_Core.m_Super && !m_Core.m_Invincible)
+	if(m_Core.m_LiveFrozen && !m_CanMoveInFreeze && !m_Core.m_Super &&
+		(!m_Core.m_Invincible || (UsesKrxPhysics(GameWorld()) && !GameWorld()->m_WorldConfig.m_NoWeakHookAndBounce && !g_Config.m_KrxRecordReplay)))
 	{
 		m_Input.m_Direction = 0;
 		m_Input.m_Jump = 0;
@@ -1262,19 +1268,19 @@ void CCharacter::DDRaceTick()
 		Collision()->GetTileIndex(Index),
 		Collision()->GetFrontTileIndex(Index),
 		Collision()->GetSwitchType(Index)};
+	const bool DeathContact = g_Config.m_KrxRecordReplay ||
+		(GameWorld()->m_WorldConfig.m_NoWeakHookAndBounce && UsesKrxPhysics(GameWorld()));
 	m_Core.m_IsInFreeze = false;
 	for(const int Tile : aTiles)
 	{
 		if(Tile == TILE_FREEZE || Tile == TILE_DFREEZE || Tile == TILE_LFREEZE ||
-			(g_Config.m_KrxRecordReplay && Tile == TILE_DEATH))
+			(DeathContact && Tile == TILE_DEATH))
 		{
 			m_Core.m_IsInFreeze = true;
 			break;
 		}
 	}
-	// Normal KRX 2397c0 excludes death contact; alternate recording 2170b0
-	// includes corners. Death prediction itself still marks terminal hazards.
-	if(g_Config.m_KrxRecordReplay)
+	if(DeathContact)
 	{
 		m_Core.m_IsInFreeze |= (Collision()->GetCollisionAt(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f) == TILE_DEATH ||
 					Collision()->GetCollisionAt(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y + GetProximityRadius() / 3.f) == TILE_DEATH ||

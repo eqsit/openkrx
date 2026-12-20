@@ -3,6 +3,7 @@
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
 
+#include <game/client/avoid/avoid.h>
 #include <game/client/avoid/pilot_bot.h>
 #include <game/client/avoid/rocket_save.h>
 #include <game/client/gameclient.h>
@@ -98,7 +99,8 @@ void CKrxAutoEdgeNew::OnReset()
 void CKrxAutoEdgeNew::AutoEdge(CNetObj_PlayerInput &Input)
 {
 	const int Id = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
-	if(!g_Config.m_KrxAutoEdge || Id < 0 || Id >= MAX_CLIENTS || !(Input.m_PlayerFlags & PLAYERFLAG_PLAYING) || Client()->State() != IClient::STATE_ONLINE || GameClient()->m_Snap.m_SpecInfo.m_Active || !GameClient()->m_Snap.m_pLocalCharacter || OpenKrx::IsKrxCharacterFrozen(GameClient(), Id))
+	if(!g_Config.m_KrxAutoEdge || Id < 0 || Id >= MAX_CLIENTS || !(Input.m_PlayerFlags & PLAYERFLAG_PLAYING) || Client()->State() != IClient::STATE_ONLINE ||
+		OpenKrx::IsAvoidSpectator(GameClient(), Id) || OpenKrx::IsKrxCharacterFrozen(GameClient(), Id))
 	{
 		// 3181e0's transient/off gate clears lock and edge record, not the
 		// cached vector/input. A new lock may reuse its remaining plan.
@@ -121,6 +123,8 @@ void CKrxAutoEdgeNew::AutoEdge(CNetObj_PlayerInput &Input)
 		return;
 	}
 	m_GroundedTicks = 0;
+	if(!OpenKrx::HasAvoidSnapshot(GameClient()))
+		return;
 	if(!m_Locked)
 	{
 		m_vEdges = FindEdges(Collision(), pLive->m_Pos, g_Config.m_KrxAutoEdgeDetectionRange, g_Config.m_KrxAutoEdgeDetectFreeze != 0, g_Config.m_KrxAutoEdgeDetectDeath != 0, g_Config.m_KrxAutoEdgeDetectTele != 0);

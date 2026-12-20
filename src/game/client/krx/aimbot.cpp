@@ -135,30 +135,20 @@ namespace OpenKrx
 				pLocal->OnDirectInput(&Input);
 				++World.m_GameTick;
 				pLocal->OnPredictedInput(&Input);
-				// CLaser's constructor may already have hit a tee. Inspect before Tick
-				// because a spent laser can be deleted during that tick.
-				for(CEntity *pEntity = World.FindFirst(CGameWorld::ENTTYPE_LASER); pEntity; pEntity = pEntity->TypeNext())
-				{
-					auto *pLaser = static_cast<CLaser *>(pEntity);
-					if(pLaser->GetOwner() != ClientId)
-						continue;
-					const int Hit = pLaser->GetHitClientId();
-					if(Active(pGameClient, Hit) && Hit != ClientId)
-					{
-						if((TargetId != -1 && Hit != TargetId) || (TeamPlay && SameGameTeam(pGameClient, World, ClientId, Hit)))
-							return {};
-						return {pLaser->GetBounces(), Step};
-					}
-				}
 				World.Tick();
 				for(CEntity *pEntity = World.FindFirst(CGameWorld::ENTTYPE_LASER); pEntity; pEntity = pEntity->TypeNext())
 				{
 					auto *pLaser = static_cast<CLaser *>(pEntity);
 					if(pLaser->GetOwner() != ClientId)
 						continue;
+					if(pLaser->GetEnergy() < 0)
+						Input.m_Fire = 0;
 					const int Hit = pLaser->GetHitClientId();
 					if(Active(pGameClient, Hit) && Hit != ClientId)
 					{
+						auto *pHit = World.GetCharacterById(Hit);
+						if(!pHit || pHit->IsSuper() || pHit->LaserHitDisabled())
+							continue;
 						if((TargetId != -1 && Hit != TargetId) || (TeamPlay && SameGameTeam(pGameClient, World, ClientId, Hit)))
 							return {};
 						return {pLaser->GetBounces(), Step};
@@ -184,6 +174,10 @@ namespace OpenKrx
 					return {};
 				pLocal->OnDirectInput(&Input);
 				pTarget->OnDirectInput(&aTargetInputs[Step]);
+				++World.m_GameTick;
+				pLocal->OnPredictedInput(&Input);
+				pTarget->OnPredictedInput(&aTargetInputs[Step]);
+				World.Tick();
 				for(CEntity *pEntity = World.FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pEntity; pEntity = pEntity->TypeNext())
 				{
 					auto *pProjectile = static_cast<CProjectile *>(pEntity);
@@ -193,10 +187,6 @@ namespace OpenKrx
 						Input.m_Fire = 0;
 					}
 				}
-				++World.m_GameTick;
-				pLocal->OnPredictedInput(&Input);
-				pTarget->OnPredictedInput(&aTargetInputs[Step]);
-				World.Tick();
 				if(Active(pGameClient, Hit))
 				{
 					if(Hit != TargetId || (TeamPlay && SameGameTeam(pGameClient, World, ClientId, Hit)))
@@ -234,8 +224,7 @@ namespace OpenKrx
 			int m_RobustHits = 0;
 		};
 		static_assert(sizeof(CScored) == 52);
-		// MSVC's median/insertion/partition ordering matters for equal and incomparable
-		// scores. The reference uses conjunctions, not lexicographic score ordering.
+		// Preserve partition order when both ranking keys tie.
 		template<typename T, typename Less>
 		void Median3(T &A, T &B, T &C, Less LessThan)
 		{
@@ -416,7 +405,7 @@ namespace OpenKrx
 				}
 				return std::nullopt;
 			}
-			const bool Laser = Weapon == WEAPON_LASER || (Weapon == WEAPON_SHOTGUN && Source.m_WorldConfig.m_IsDDRace);
+			const bool Laser = Weapon == WEAPON_LASER || (Weapon == WEAPON_SHOTGUN && !Source.m_WorldConfig.m_IsVanilla);
 			if(Laser && LaserHits(Source, ClientId, TargetId, Input, 1, TeamPlay, pGameClient).m_Result == 0)
 				return vec2(Input.m_TargetX, Input.m_TargetY);
 			constexpr int Angles = 200;
@@ -460,8 +449,12 @@ namespace OpenKrx
 			{
 				return std::nullopt;
 			}
-			ReferenceSort(vCandidates.begin(), vCandidates.end(), [Laser](const CScored &A, const CScored &B) {
-				return A.m_HitTick < B.m_HitTick && (Laser ? A.m_Result < B.m_Result : A.m_RobustHits > B.m_RobustHits);
+			ReferenceSort(vCandidates.begin(), vCandidates.end(), [Laser, PredictMovement](const CScored &A, const CScored &B) {
+				if(Laser && A.m_Result != B.m_Result)
+					return A.m_Result < B.m_Result;
+				if(PredictMovement && A.m_RobustHits != B.m_RobustHits)
+					return A.m_RobustHits > B.m_RobustHits;
+				return A.m_HitTick < B.m_HitTick;
 			});
 			return vec2(vCandidates.front().m_Input.m_TargetX, vCandidates.front().m_Input.m_TargetY);
 		}
