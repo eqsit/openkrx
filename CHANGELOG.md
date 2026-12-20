@@ -1,5 +1,17 @@
 # Changes
 
+## v0.1.32
+
+- Fixed Quick Stop overriding safe directions chosen by Blatant. Braking stays active.
+
+## v0.1.31
+
+- KRX: updated Rocket Save, Avoid, Pilot, input prediction, aiming, TAS and HUD.
+
+## v0.1.30
+
+- Updated profiles, Avoid, TAS and controls.
+
 ## v0.1.23
 
 - Release held actions when a key is released in a menu, chat or the console. Ignore keyboard repeat for toggle binds.
