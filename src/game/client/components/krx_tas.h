@@ -98,6 +98,7 @@ namespace OpenKrx
 		bool m_PlaybackWasActive = false;
 		int m_PlaybackTick = 0, m_LastPlaybackGameTick = -1;
 		int64_t m_LastStep = 0, m_LastAutoSave = 0;
+		char m_aRecordingStamp[32] = {};
 		int m_StartTick = 0, m_FinishTick = 0;
 		int m_ReplayFinishTicks = 0;
 		int m_LastReplayTimeTicks = 0;
@@ -149,7 +150,7 @@ namespace OpenKrx
 		void RenderHud();
 		void Line(vec2 From, vec2 To, ColorRGBA Color, float Width = 5);
 		void Circle(vec2 Pos, float Radius, ColorRGBA Color);
-		void Message(const char *pMessage);
+		void Message(const char *pMessage, int Type = 0, const char *pTitle = "TAS");
 		void HandleWorldEvents();
 		void AutoRewind();
 		bool MakePath(const char *pName, std::string &Path, bool Auto) const;

@@ -360,8 +360,15 @@ namespace OpenKrx
 			CNetObj_PlayerInput Base{};
 			const unsigned Workers = std::min<unsigned>(Settings.m_Actions, (unsigned)GameClient()->KrxEngine()->JobThreadCount());
 			CEvaluator Evaluator(World, m_Id, Field, Settings.m_LightTiles, Workers, GameClient()->KrxEngine());
-			for(int SearchTick = 0; SearchTick <= Settings.m_Ticks && !m_Cancel.load() && !m_StopAfterBatch.load(); ++SearchTick)
+			for(int SearchTick = 0; !m_Cancel.load() && !m_StopAfterBatch.load(); ++SearchTick)
 			{
+				// 337540 reloads the limits between batches. Never read g_Config on the worker.
+				{
+					std::lock_guard Lock(m_Mutex);
+					Settings = m_BatchSettings;
+				}
+				if(SearchTick > Settings.m_Ticks)
+					break;
 				auto *pCharacter = World.GetCharacterById(m_Id);
 				if(!pCharacter)
 					break;
@@ -509,8 +516,16 @@ namespace OpenKrx
 				OnReset();
 			return;
 		}
-		if(Running() && !g_Config.m_AvoidFreeze)
-			m_StopAfterBatch.store(true);
+		if(Running())
+		{
+			if(!g_Config.m_AvoidFreeze)
+				m_StopAfterBatch.store(true);
+			std::lock_guard Lock(m_Mutex);
+			m_BatchSettings.m_Ticks = g_Config.m_KrxFentTicks;
+			m_BatchSettings.m_Actions = g_Config.m_KrxFentTweakerActions;
+			m_BatchSettings.m_ActionTicks = g_Config.m_KrxFentTweakerTicks;
+			m_BatchSettings.m_Generations = g_Config.m_KrxFentTweakerDosage;
+		}
 		if(m_Cancel.load() && m_Slot >= 0)
 		{
 			if(Running())
@@ -614,8 +629,10 @@ namespace OpenKrx
 			std::lock_guard Lock(m_Mutex);
 			m_vPath.clear();
 			m_vInputs.clear();
+			m_BatchSettings = Settings;
 		}
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "FentBot", "FentBot: Injecting fent...");
+		GameClient()->m_KrxMiscPreTas.Notify(0, "FentBot", "FentBot: Injecting fent...");
 		GameClient()->m_Tas.PrepareForFent();
 		m_Worker = CWorkerTask::Submit(GameClient()->KrxEngine(), [this, Settings, Field] { Search(Settings, Field); });
 	}

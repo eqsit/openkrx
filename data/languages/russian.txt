@@ -2658,6 +2658,10 @@ Play the selected demo
 Prediction margin
 == Погрешность предсказания
 
+[KRX]
+Prediction margin
+== Prediction margin
+
 Predict events (experimental)
 == Предсказывать события (экспериментально)
 
@@ -2724,14 +2728,14 @@ not bound
 Show cursor
 == Показать курсор
 
-Client ads in chat
-== Реклама клиента в чате
+Chat ads
+== Реклама в чате
 
-Ad interval
-== Интервал
+Advertise OpenKRX
+== Рекламировать OpenKRX
 
 Random (1–5 min)
 == Случайно (1–5 мин)
 
-%d min
-== %d мин
+Interval: %d min
+== Интервал: %d мин

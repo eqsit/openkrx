@@ -6,6 +6,7 @@
 #include <game/client/prediction/gameworld.h>
 
 #include <memory>
+#include <optional>
 
 class CCollision;
 class CGameClient;
@@ -13,6 +14,23 @@ class IEngine;
 
 namespace OpenKrx
 {
+struct CImmediateWeaponSwitch
+{
+	int m_NextWeapon;
+	int m_PrevWeapon;
+
+	void Apply(CNetObj_PlayerInput &Input) const
+	{
+		Input.m_WantedWeapon = 0;
+		Input.m_NextWeapon = m_NextWeapon;
+		Input.m_PrevWeapon = m_PrevWeapon;
+	}
+};
+
+int WeaponOnDirectInput(const CGameWorld &Source, int ClientId, const CNetObj_PlayerInput &Input);
+std::optional<CImmediateWeaponSwitch> ImmediateWeaponSwitch(CGameClient &Client, int ClientId,
+	const CNetObj_PlayerInput &Input, int Weapon);
+
 // Shared hook geometry for planning and the track-point renderer.
 std::optional<vec2> FindBlatantHookPoint(const CCollision *pCollision, CGameClient *pGameClient,
 	int ClientId, vec2 Position, vec2 Aim, float HookLength);
@@ -26,7 +44,6 @@ public:
 
 	std::unique_ptr<IBlatantSimulation> Clone() const override;
 	std::vector<CBlatantPlan> SearchCandidates(const std::vector<CNetObj_PlayerInput> &vInputs, int CheckTicks) const override;
-	bool CanElideIndependentProbes() const override;
 	bool Valid() const override { return m_pLocal != nullptr; }
 	void Tick(const CNetObj_PlayerInput &Input) override;
 	bool Frozen() const override;

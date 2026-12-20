@@ -74,6 +74,7 @@ namespace OpenKrx
 		std::future<void> m_Worker;
 		std::atomic<bool> m_Running{false}, m_Cancel{false}, m_Done{false}, m_StopAfterBatch{false};
 		std::mutex m_Mutex;
+		CSettings m_BatchSettings;
 		std::vector<CPathPoint> m_vPath;
 		std::vector<CNetObj_PlayerInput> m_vInputs;
 		std::unique_ptr<CCollision> m_pCollision;

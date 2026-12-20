@@ -77,6 +77,19 @@ namespace OpenKrx
 		{
 			return pCharacter && (pCharacter->m_FreezeTime > 0 || pCharacter->Core()->m_DeepFrozen || pCharacter->Core()->m_IsInFreeze);
 		}
+
+		bool AutoReplayFrozen(CGameClient *pGameClient, int Id)
+		{
+			const auto *pCharacter = pGameClient->KrxGameWorld().GetCharacterById(Id);
+			if(!pCharacter)
+				return false;
+			const auto &Server = pGameClient->Client()->ServerInfo();
+			if(pGameClient->m_Snap.m_pLocalInfo && !pGameClient->m_GameWorld.m_WorldConfig.m_IsFNG &&
+				!str_find(Server.m_aGameType, "fng") && str_find(Server.m_aName, "DDNet"))
+				return Frozen(pCharacter);
+			return pCharacter->m_FreezeTime > 0 || pGameClient->m_Snap.m_aCharacters[Id].m_Cur.m_Weapon == WEAPON_NINJA;
+		}
+
 		void SetTasPredictionFlags(CGameWorld &World)
 		{
 			// 2e75c0 explicitly enables these flags for the TAS wrapper,
@@ -157,12 +170,12 @@ namespace OpenKrx
 			m_pVaultRequest->Abort();
 	}
 
-	void CKrxTas::Message(const char *pMessage)
+	void CKrxTas::Message(const char *pMessage, int Type, const char *pTitle)
 	{
 		m_Status = pMessage;
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "TAS", pMessage);
 		if(!str_startswith(pMessage, "record="))
-			GameClient()->m_KrxMiscPreTas.Notify(0, "TAS", pMessage);
+			GameClient()->m_KrxMiscPreTas.Notify(Type, pTitle, pMessage);
 	}
 
 	void CKrxTas::OnConsoleInit()
@@ -240,6 +253,7 @@ namespace OpenKrx
 
 	void CKrxTas::InitializeWorld(const CGameWorld &Source, bool PredictPlayers)
 	{
+		str_timestamp_format(m_aRecordingStamp, sizeof(m_aRecordingStamp), "%Y_%m_%d-%H_%M");
 		m_pWorld = std::make_unique<CGameWorld>();
 		m_pPreviousWorld = std::make_unique<CGameWorld>();
 		m_pInitialWorld = std::make_unique<CGameWorld>();
@@ -277,13 +291,13 @@ namespace OpenKrx
 		if(!m_pInitialWorld || m_Replay.m_aFrames[0].empty() || g_Config.m_KrxLoadReplay ||
 			(g_Config.m_KrxRecordReplay && !g_Config.m_KrxTasPause))
 		{
-			Message("TAS: Pause recording or load a valid replay on its map first.");
+			Message("TAS: Pause recording or load a valid replay on its map first.", 2);
 			return false;
 		}
 		CReplay Edited = m_Replay;
 		if(!RemoveReplayUselessMoves(Edited, *m_pInitialWorld, m_aIds, GameClient()->KrxEngine()))
 		{
-			Message("TAS: Could not remove useless moves. Replay unchanged.");
+			Message("TAS: Could not remove useless moves. Replay unchanged.", 2);
 			return false;
 		}
 
@@ -418,7 +432,7 @@ namespace OpenKrx
 		const bool Recording = g_Config.m_KrxRecordReplay != 0;
 		if(Recording && g_Config.m_KrxLoadReplay)
 		{
-			Message("TAS: Can't load, still recording!");
+			Message("TAS: Can't load, still recording!", 2);
 			g_Config.m_KrxLoadReplay = 0;
 		}
 		if(!Recording)
@@ -432,15 +446,8 @@ namespace OpenKrx
 			}
 			m_WasRecording = false;
 			m_NetworkBefore = Controls.m_aInputData[Slot];
-			if(!g_Config.m_KrxLoadReplay && g_Config.m_KrxTasAutoReplay && !m_Replay.m_aFrames[0].empty() &&
-				((g_Config.m_KrxTasAutoReplayFreeze && Frozen(GameClient()->m_GameWorld.GetCharacterById(GameClient()->m_aLocalIds[Slot]))) || m_PlaybackTick >= (int)m_Replay.m_aFrames[0].size()))
-			{
-				m_PlaybackTick = 0;
-				g_Config.m_KrxLoadReplay = 1;
-				if(g_Config.m_KrxTasAutoReplayKill)
-					GameClient()->SendKill();
-				Message("TAS: Auto replay restarting!");
-			}
+			const int GameTick = Client()->PredGameTick(Slot);
+			const bool NewTick = m_LastPlaybackGameTick != GameTick;
 			const bool PlaybackRequested = g_Config.m_KrxLoadReplay != 0;
 			Playback();
 			auto &Input = Controls.m_aInputData[Slot];
@@ -449,9 +456,37 @@ namespace OpenKrx
 				Input.m_TargetX = 1;
 				Controls.m_aMousePos[Slot].x = 1.0f;
 			}
+
+			// Arm the next pass only after selecting this packet. A rejected
+			// start (wrong position, empty replay or busy search) stays stopped.
+			const bool Finished = m_PlaybackTick >= (int)m_Replay.m_aFrames[0].size();
+			if(NewTick && g_Config.m_KrxTasAutoReplay && !m_Replay.m_aFrames[0].empty() &&
+				(!PlaybackRequested || g_Config.m_KrxLoadReplay || Finished) && !GameClient()->m_Fent.Busy() &&
+				(Finished || (g_Config.m_KrxTasAutoReplayFreeze && AutoReplayFrozen(GameClient(), GameClient()->m_aLocalIds[Slot]))))
+			{
+				m_LastPlaybackGameTick = GameTick;
+				m_PlaybackTick = 0;
+				g_Config.m_KrxLoadReplay = 1;
+				if(g_Config.m_KrxTasAutoReplayKill)
+					GameClient()->SendKill();
+				Message("TAS: Auto replay restarting!");
+			}
 			return false;
 		}
 		g_Config.m_KrxTasAutoReplay = 0;
+		// Save the existing recording before rewind, reset or the next input,
+		// using live ticks even when the TAS world is paused.
+		const int LiveTick = GameClient()->m_GameWorld.GameTick();
+		if(!g_Config.m_KrxAutoSaveReplayEnabled || !m_pWorld || m_Replay.m_aFrames[0].empty())
+			m_LastAutoSave = LiveTick;
+		else if(LiveTick - m_LastAutoSave >= (int64_t)g_Config.m_KrxAutoSaveReplayInterval * 50)
+		{
+			m_LastAutoSave = LiveTick;
+			char aName[64];
+			str_timestamp(aName, sizeof(aName));
+			SaveReplay(aName, true);
+		}
+
 		// SnapInput's recording branch mirrors the inactive dummy's input
 		// before the TAS world receives both slots (23ed20 onwards).
 		Controls.m_aInputData[!Slot] = GameClient()->m_DummyInput;
@@ -555,17 +590,6 @@ namespace OpenKrx
 		{
 			Step(m_aInputs, true, true);
 			m_LastStep = Now;
-		}
-		// 350c20 uses the live world clock, including while the TAS is paused.
-		const int LiveTick = GameClient()->m_GameWorld.GameTick();
-		if(!g_Config.m_KrxAutoSaveReplayEnabled)
-			m_LastAutoSave = LiveTick;
-		else if(LiveTick - m_LastAutoSave >= (int64_t)g_Config.m_KrxAutoSaveReplayInterval * 50)
-		{
-			char aName[64];
-			str_timestamp(aName, sizeof(aName));
-			SaveReplay(aName, true);
-			m_LastAutoSave = GameClient()->m_GameWorld.GameTick();
 		}
 		return true;
 	}
@@ -709,7 +733,7 @@ namespace OpenKrx
 		const auto &vMain = m_Replay.m_aFrames[0];
 		if(vMain.empty())
 		{
-			Message("TAS: Empty replay.");
+			Message("TAS: Empty replay.", 2);
 			g_Config.m_KrxLoadReplay = 0;
 			return;
 		}
@@ -725,7 +749,7 @@ namespace OpenKrx
 						{
 							char aMessage[128];
 							str_format(aMessage, sizeof(aMessage), "TAS: Go to proper position (distance = %2.f).", distance(pCharacter->Core()->m_Pos, m_Replay.m_aFrames[Slot][0].m_Position));
-							Message(aMessage);
+							Message(aMessage, 2);
 							g_Config.m_KrxLoadReplay = 0;
 							return;
 						}
@@ -775,14 +799,24 @@ namespace OpenKrx
 		}
 		Storage()->CreateFolder("replays", IStorage::TYPE_SAVE);
 		Storage()->CreateFolder("replays/auto", IStorage::TYPE_SAVE);
-		m_Replay.m_Description = g_Config.m_KrxReplayFileDescription;
 		m_Replay.m_Author = g_Config.m_PlayerName;
+		std::string PreviousDescription;
+		if(Auto)
+		{
+			PreviousDescription.swap(m_Replay.m_Description);
+			m_Replay.m_Description = "Auto saved by " + m_Replay.m_Author + " for map: " + Client()->ServerInfo().m_aMap + " at " + m_aRecordingStamp + ".";
+		}
+		else
+			m_Replay.m_Description = g_Config.m_KrxReplayFileDescription;
 		char aDate[64];
 		str_timestamp_format(aDate, sizeof(aDate), "%d.%m %H:%M");
 		m_Replay.m_Date = aDate;
 		std::vector<unsigned char> vData;
 		std::string Error;
-		if(!EncodeReplay(m_Replay, vData, Error))
+		const bool Encoded = EncodeReplay(m_Replay, vData, Error);
+		if(Auto)
+			PreviousDescription.swap(m_Replay.m_Description);
+		if(!Encoded)
 		{
 			Message(Error.c_str());
 			return false;
@@ -952,7 +986,7 @@ namespace OpenKrx
 			pInitial = &Probe;
 		}
 		const bool Valid = ValidateReplayPositions(m_Replay, *pInitial, m_aIds);
-		Message(Valid ? "TAS: Valid run!" : "TAS: Invalid run!");
+		Message(Valid ? "TAS: Valid run!" : "TAS: Invalid run!", Valid ? 0 : 2);
 		return Valid;
 	}
 

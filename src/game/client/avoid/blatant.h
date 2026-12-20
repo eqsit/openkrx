@@ -45,10 +45,6 @@ namespace OpenKrx
 		// Results stay in candidate order, independently of worker completion order.
 		// Standalone simulations use the sequential default.
 		virtual std::vector<CBlatantPlan> SearchCandidates(const std::vector<CNetObj_PlayerInput> &vInputs, int CheckTicks) const;
-		// Opt in only when omitted HookPoint/Clone/Tick probes cannot mutate
-		// external state or consume a shared random stream. Unknown adapters keep
-		// the complete reference scan, including discarded probes.
-		virtual bool CanElideIndependentProbes() const { return false; }
 		virtual bool Valid() const = 0;
 		virtual void Tick(const CNetObj_PlayerInput &Input) = 0;
 		// KRX freezes the search when the character is frozen, dead or otherwise

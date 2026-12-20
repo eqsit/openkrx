@@ -70,6 +70,7 @@ void CControls::OnReset()
 void CControls::ResetInput(int Dummy)
 {
 	m_aPhysicalHook[Dummy] = 0;
+	m_aPhysicalFire[Dummy] = false;
 	m_PhysicalJump = 0;
 	m_ManualJumpConsumed = false;
 	m_aLastData[Dummy].m_Direction = 0;
@@ -131,6 +132,8 @@ void CControls::ConKeyInputCounter(IConsole::IResult *pResult, void *pUserData)
 
 	int *pVariable = pState->m_apVariables[g_Config.m_ClDummy];
 	const int Stroke = pResult->GetInteger(0);
+	if(pVariable == &pState->m_pControls->m_aInputData[g_Config.m_ClDummy].m_Fire)
+		pState->m_pControls->m_aPhysicalFire[g_Config.m_ClDummy] = Stroke != 0;
 	if(((*pVariable) & 1) != Stroke)
 	{
 		(*pVariable)++;

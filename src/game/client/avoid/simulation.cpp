@@ -53,15 +53,85 @@ namespace OpenKrx
 		};
 	}
 
-	bool CGameWorldSimulation::CanElideIndependentProbes() const
+	int WeaponOnDirectInput(const CGameWorld &Source, int ClientId, const CNetObj_PlayerInput &Input)
 	{
-		// Each Clone owns its events/switchers and rebinds character callbacks.
-		// CopyWorldIsolated does not copy PRNG pointers; tele-hook RandomOr0 thus
-		// consumes no external stream. Unknown/nonisolated adapters do not opt in.
-		// Laser::DoBounce's only collision write requires Res==-1, unreachable
-		// through this adapter's IntersectLineTeleWeapon (returns tile IDs or0).
-		// This serial probe-elision contract is separate from parallel job safety.
-		return !m_World.m_pParent && !m_World.m_pChild && !m_World.m_Core.m_pPrng;
+		const auto *pSource = const_cast<CGameWorld &>(Source).GetCharacterById(ClientId);
+		if(!pSource)
+			return -1;
+		// No switch in flight needs no copy. New WantedWeapon alone must not
+		// be treated as ready: DDNet HandleWeaponSwitch reads m_Input's previous
+		// wanted weapon, while OnDirectInput has only updated m_LatestInput.
+		const int Active = pSource->GetActiveWeapon();
+		const int Pending = pSource->DiagnosticCurrentInput().m_WantedWeapon;
+		if(pSource->DiagnosticReloadTimer() != 0 ||
+			((Pending <= 0 || Pending == Active + 1) && pSource->DiagnosticQueuedWeapon() < 0 &&
+				Input.m_NextWeapon == pSource->DiagnosticLatestInput().m_NextWeapon &&
+				Input.m_PrevWeapon == pSource->DiagnosticLatestInput().m_PrevWeapon))
+			return Active;
+		CGameWorld Probe;
+		Probe.CopyWorldIsolated(&Source);
+		auto *pCharacter = Probe.GetCharacterById(ClientId);
+		pCharacter->OnDirectInput(&Input);
+		return pCharacter->GetActiveWeapon();
+	}
+
+	std::optional<CImmediateWeaponSwitch> ImmediateWeaponSwitch(CGameClient &Client, int ClientId,
+		const CNetObj_PlayerInput &Input, int Weapon)
+	{
+		const auto *pSnap = Client.m_Snap.m_pLocalCharacter;
+		const int Slot = g_Config.m_ClDummy;
+		if(!pSnap || ClientId < 0 || ClientId != Client.m_Snap.m_LocalClientId ||
+			ClientId != Client.m_aLocalIds[Slot] || Client.m_Tas.Active() ||
+			g_Config.m_KrxRecordReplay || g_Config.m_KrxLoadReplay ||
+			(Input.m_PlayerFlags & (PLAYERFLAG_CHATTING | PLAYERFLAG_SPEC_CAM)) ||
+			Weapon < WEAPON_HAMMER || Weapon >= WEAPON_NINJA)
+			return std::nullopt;
+		const int Current = pSnap->m_Weapon;
+		const auto &Character = Client.m_Snap.m_aCharacters[ClientId];
+		const auto &Last = Client.m_Controls.m_aLastData[Slot];
+		if(Current < WEAPON_HAMMER || Current >= WEAPON_NINJA || Current == Weapon || !Character.m_HasExtendedData ||
+			(Input.m_WantedWeapon && Input.m_WantedWeapon != Current + 1) ||
+			Input.m_NextWeapon != Last.m_NextWeapon || Input.m_PrevWeapon != Last.m_PrevWeapon)
+			return std::nullopt;
+
+		constexpr std::array<int, NUM_WEAPONS> aFlags = {
+			CHARACTERFLAG_WEAPON_HAMMER, CHARACTERFLAG_WEAPON_GUN, CHARACTERFLAG_WEAPON_SHOTGUN,
+			CHARACTERFLAG_WEAPON_GRENADE, CHARACTERFLAG_WEAPON_LASER, CHARACTERFLAG_WEAPON_NINJA};
+		const int Flags = Character.m_ExtendedData.m_Flags;
+		if(!(Flags & aFlags[Current]) || !(Flags & aFlags[Weapon]) || (Flags & aFlags[WEAPON_NINJA]))
+			return std::nullopt;
+		for(auto *pWorld : {&Client.KrxGameWorld(), &Client.KrxPredictedWorld()})
+		{
+			const auto *pLocal = pWorld->GetCharacterById(ClientId);
+			if(!pLocal || pLocal->GetActiveWeapon() != Current || pLocal->DiagnosticQueuedWeapon() >= 0 ||
+				pLocal->DiagnosticReloadTimer() != 0 || pLocal->DiagnosticNumInputs() < 2 ||
+				pLocal->m_FreezeTime > 0 || pLocal->Core()->m_DeepFrozen || pLocal->Core()->m_LiveFrozen ||
+				pLocal->Core()->m_aWeapons[Weapon].m_Ammo == 0)
+				return std::nullopt;
+			const auto &Latest = pLocal->DiagnosticLatestInput();
+			if(Latest.m_NextWeapon != Last.m_NextWeapon || Latest.m_PrevWeapon != Last.m_PrevWeapon)
+				return std::nullopt;
+			for(int Id = 0; Id < NUM_WEAPONS; ++Id)
+				if(pLocal->Core()->m_aWeapons[Id].m_Got != ((Flags & aFlags[Id]) != 0))
+					return std::nullopt;
+		}
+
+		// Direct weapon selection can read the previous tick's WantedWeapon.
+		// With WantedWeapon cleared, the server consumes relative presses before Fire.
+		const auto Steps = [&](int Direction) {
+			int Presses = 1;
+			for(int Id = (Current + Direction + NUM_WEAPONS) % NUM_WEAPONS; Id != Weapon;
+				Id = (Id + Direction + NUM_WEAPONS) % NUM_WEAPONS)
+				Presses += (Flags & aFlags[Id]) != 0;
+			return Presses;
+		};
+		const int Next = Steps(1), Prev = Steps(-1);
+		CImmediateWeaponSwitch Switch{Input.m_NextWeapon, Input.m_PrevWeapon};
+		if(Next <= Prev)
+			Switch.m_NextWeapon = (Switch.m_NextWeapon + 2 * Next) & INPUT_STATE_MASK;
+		else
+			Switch.m_PrevWeapon = (Switch.m_PrevWeapon + 2 * Prev) & INPUT_STATE_MASK;
+		return Switch;
 	}
 
 	std::vector<CBlatantPlan> CGameWorldSimulation::SearchCandidates(const std::vector<CNetObj_PlayerInput> &vInputs, int CheckTicks) const

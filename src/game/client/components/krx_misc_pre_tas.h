@@ -30,6 +30,7 @@ class CKrxMiscPreTas : public CComponent
 	bool m_AutoVoted = false;
 	std::string m_AutoVoteDescription;
 	int m_AutoVoteLastSeconds = -1;
+	int m_InvalidKickTarget = -2;
 	OpenKrx::CPredictionBenchmark m_PredictionBenchmark;
 	bool m_NearFinish = false;
 	bool m_Verified = false;

@@ -755,16 +755,16 @@ MACRO_CONFIG_INT(AvoidAimbotSegments, krx_avoid_tile_aimbot_segments, 5, 1, 64, 
 MACRO_CONFIG_INT(AvoidSafeAimTracking, krx_avoid_tile_safe_aim_tracking, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid tile safe aim tracking on/off")
 MACRO_CONFIG_INT(AvoidAutoDrag, krx_avoid_tile_auto_drag, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid tile auto drag on/off")
 MACRO_CONFIG_INT(AvoidTrackPoints, krx_avoid_tile_track_points, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid tile tracking points on/off")
-MACRO_CONFIG_INT(AvoidAutoAimAimbot, cl_avoid_auto_aim_aimbot, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid tile auto aim aimbot on/off")
+MACRO_CONFIG_INT(AvoidAutoAimAimbot, cl_avoid_auto_aim_aimbot, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid tile auto aim aimbot on/off")
 MACRO_CONFIG_INT(AvoidAimAssistAimbot, cl_avoid_aim_assist_aimbot, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid tile aim assist aimbot on/off")
 MACRO_CONFIG_INT(AvoidDrawTrackPoint, krx_drawavoidtrackpoint, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid freeze esp trackpoint on/off")
 MACRO_CONFIG_INT(AvoidDrawAimbot, krx_drawavoidaimbot, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid freeze esp aimbot on/off")
-MACRO_CONFIG_INT(KrxAvoidDefaultsVersion, krx_avoid_defaults_version, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "OpenClient Avoid settings migration version")
+MACRO_CONFIG_INT(KrxAvoidDefaultsVersion, krx_avoid_defaults_version, 0, 0, 3, CFGFLAG_CLIENT | CFGFLAG_SAVE, "OpenClient Avoid settings migration version")
 MACRO_CONFIG_INT(AvoidDrawPath, krx_drawavoidpath, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Avoid freeze esp path on/off")
 // OpenKRX-only diagnostics, not a KRX variable.
 MACRO_CONFIG_INT(AvoidDebug, openkrx_avoid_debug, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Record detailed Avoid decisions; save freeze reports to dumps/openkrx-avoid (manual: openkrx_avoid_dump)")
 MACRO_CONFIG_INT(AvoidApply, openkrx_avoid_apply, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Legacy compatibility setting; both values use recovered KRX SnapInput ordering")
-MACRO_CONFIG_INT(KrxGrenadeSaver, krx_grenadesaver, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto grenade save on/off")
+MACRO_CONFIG_INT(KrxGrenadeSaver, krx_grenadesaver, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto grenade save on/off")
 #include "krx_pre_tas_misc_config.h"
 #include "krx_pre_tas_movement_config.h"
 #include "krx_pre_tas_visuals_config.h"
@@ -791,7 +791,7 @@ MACRO_CONFIG_INT(KrxPixelWalk, krx_pixelwalk, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_
 MACRO_CONFIG_INT(KrxQuickStop, krx_quickstop, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Quick Stop")
 MACRO_CONFIG_INT(KrxQuickStopGrounded, krx_quickstop_grounded, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Quick Stop only when grounded")
 MACRO_CONFIG_INT(KrxKillOnFreeze, krx_killonfreeze, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Kills on freeze on/off")
-MACRO_CONFIG_INT(KrxHideBubble, krx_hidebubble, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Keep the previous player state while chatting")
+MACRO_CONFIG_INT(KrxHideBubble, krx_hidebubble, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Keep the previous player state while chatting")
 MACRO_CONFIG_INT(KrxMoonwalk, krx_moonwalk, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Moonwalk Bot")
 MACRO_CONFIG_INT(KrxAutoTeam, krx_auto_team, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto team on join on/off")
 MACRO_CONFIG_INT(KrxAutoTeamPreferred, krx_auto_team_preferred, 1, 1, 63, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto team on join preferred team number 1-63")

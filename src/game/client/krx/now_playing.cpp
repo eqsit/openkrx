@@ -55,7 +55,7 @@ namespace OpenKrx
 		{
 			m_Stop = false;
 			m_Worker = std::thread([this] {
-				std::string CachedUrl;
+				std::string CachedUrl, CachedTitle, CachedArtist;
 				std::shared_ptr<const std::vector<uint8_t>> CachedArt;
 				auto RetryAt = std::chrono::steady_clock::time_point{};
 				for(;;)
@@ -70,9 +70,11 @@ namespace OpenKrx
 					if(!Track.m_pArt && (Track.m_ArtUrl.rfind("https://", 0) == 0 || Track.m_ArtUrl.rfind("http://", 0) == 0))
 					{
 						const auto Now = std::chrono::steady_clock::now();
-						if(Track.m_ArtUrl != CachedUrl || Now >= RetryAt)
+						if(Track.m_ArtUrl != CachedUrl || Track.m_Title != CachedTitle || Track.m_Artist != CachedArtist || Now >= RetryAt)
 						{
 							CachedUrl = Track.m_ArtUrl;
+							CachedTitle = Track.m_Title;
+							CachedArtist = Track.m_Artist;
 							CachedArt.reset();
 							RetryAt = Now + std::chrono::seconds(30);
 							std::shared_ptr<IHttpRequest> Request;

@@ -317,7 +317,7 @@ namespace OpenKrx
 			return;
 		if(m_Replay.m_aFrames[0].empty())
 		{
-			Message("Empty replay for automatic Tunnel.");
+			Message("Empty replay for automatic Tunnel.", 2, "Tile Editor");
 			return;
 		}
 		TileEditor::ClearKind(m_vTunnels, TileEditor::TUNNEL);

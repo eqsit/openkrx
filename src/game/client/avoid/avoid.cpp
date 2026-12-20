@@ -110,25 +110,45 @@ namespace OpenKrx
 		m_Diagnostic = {};
 		m_Diagnostic.m_ManualHook = ManualHook;
 		m_Diagnostic.m_OwnedHookBefore = m_OwnsHook;
-		if(!Active() || ClientId < 0 || pGameClient->Client()->State() != IClient::STATE_ONLINE ||
-			pGameClient->m_Snap.m_SpecInfo.m_Active || !pGameClient->m_Snap.m_pLocalCharacter ||
-			!(Input.m_PlayerFlags & PLAYERFLAG_PLAYING))
+		const bool InvalidId = ClientId < 0 || ClientId >= MAX_CLIENTS;
+		const bool Offline = pGameClient->Client()->State() != IClient::STATE_ONLINE;
+		if(!Active() || InvalidId || Offline || !(Input.m_PlayerFlags & PLAYERFLAG_PLAYING))
 		{
-			// Original cc620 skips transient gates without clearing its agent.
-			// Connection/tee changes still discard plans through OnReset below.
-			if(pGameClient->Client()->State() != IClient::STATE_ONLINE && m_WasActive)
+			if(Offline && m_WasActive)
 				OnReset();
-			m_Diagnostic.m_pGate = !Active() ? "disabled" : ClientId < 0                                    ? "invalid_cid" :
-								pGameClient->Client()->State() != IClient::STATE_ONLINE ? "offline" :
-								pGameClient->m_Snap.m_SpecInfo.m_Active                 ? "spectating" :
-								!pGameClient->m_Snap.m_pLocalCharacter                  ? "no_local_snapshot" :
-															  "not_playing";
+			m_Diagnostic.m_pGate = !Active() ? "disabled" : InvalidId ? "invalid_cid" : Offline ? "offline" : "not_playing";
 			return Input;
 		}
-		// 2cc7a0 is an early gate; it preserves the saved planner state.
+		// AFK state follows the predicted tee, even while spectating.
+		const auto *pPredicted = pGameClient->KrxPredictedWorld().GetCharacterById(ClientId);
+		if(!pPredicted)
+		{
+			m_Diagnostic.m_pGate = "invalid_simulation";
+			return Input;
+		}
 		if(pGameClient->m_PreTasVisuals.ShouldSuspendAvoid())
 		{
 			m_Diagnostic.m_pGate = "afk_protection";
+			return Input;
+		}
+		const vec2 LocalPos = pPredicted->m_Pos;
+		const vec2 TilePos(static_cast<int>(LocalPos.x), static_cast<int>(LocalPos.y));
+		if(pGameClient->m_aClients[ClientId].m_Super &&
+			pGameClient->Collision()->GetTileIndex(pGameClient->Collision()->GetPureMapIndex(TilePos)) == TILE_FREEZE)
+		{
+			m_Diagnostic.m_pGate = "super_freeze_tile";
+			return Input;
+		}
+		// With no spectator object the cleared snapshot has ID 0, not SPEC_FREEVIEW.
+		if(pGameClient->m_aClients[ClientId].m_Team == TEAM_SPECTATORS ||
+			pGameClient->m_Snap.m_SpecInfo.m_Active || pGameClient->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW)
+		{
+			m_Diagnostic.m_pGate = "spectating";
+			return Input;
+		}
+		if(!pGameClient->m_Snap.m_pLocalCharacter)
+		{
+			m_Diagnostic.m_pGate = "no_local_snapshot";
 			return Input;
 		}
 		// A respawn/dummy switch must not consume another tee's stored NSIF plan.
@@ -139,17 +159,6 @@ namespace OpenKrx
 		}
 		m_LastClientId = ClientId;
 		m_LastSlot = g_Config.m_ClDummy;
-		// New327ef0 checks tile9 at the predicted/TAS position, not the
-		// interpolated render position (which can be on the other side of a tile).
-		const auto *pPredicted = pGameClient->KrxPredictedWorld().GetCharacterById(ClientId);
-		const vec2 LocalPos = pPredicted ? pPredicted->m_Pos : pGameClient->m_LocalCharacterPos;
-		const vec2 TilePos(static_cast<int>(LocalPos.x), static_cast<int>(LocalPos.y));
-		if(pPredicted && pGameClient->m_aClients[ClientId].m_Super &&
-			pGameClient->Collision()->GetTileIndex(pGameClient->Collision()->GetPureMapIndex(TilePos)) == TILE_FREEZE)
-		{
-			m_Diagnostic.m_pGate = "super_freeze_tile";
-			return Input;
-		}
 		const CBlatantSettings Settings = SettingsFromConfig();
 		// KRX b4450 gates on the authoritative world, while cd0c0 searches the
 		// predicted world. A predicted freeze must not clear NSIF/skip unfreeze.

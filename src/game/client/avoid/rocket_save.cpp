@@ -1,4 +1,5 @@
 #include "rocket_save.h"
+#include "simulation.h"
 
 #include <base/dbg.h>
 #include <base/str.h>
@@ -255,10 +256,13 @@ namespace OpenKrx
 			int m_ClientId;
 			int m_ReleaseModulo;
 			int m_ReleaseClock;
+			const CImmediateWeaponSwitch *m_pImmediateSwitch;
 
 		public:
-			CWorldRocketProbe(const CGameWorld &Source, int ClientId, int ReleaseModulo = 1, int ReleaseClock = 0) :
-				m_Source(Source), m_ClientId(ClientId), m_ReleaseModulo(ReleaseModulo), m_ReleaseClock(ReleaseClock) {}
+			CWorldRocketProbe(const CGameWorld &Source, int ClientId, int ReleaseModulo = 1, int ReleaseClock = 0,
+				const CImmediateWeaponSwitch *pImmediateSwitch = nullptr) :
+				m_Source(Source), m_ClientId(ClientId), m_ReleaseModulo(ReleaseModulo), m_ReleaseClock(ReleaseClock),
+				m_pImmediateSwitch(pImmediateSwitch) {}
 
 			int DangerLife(const CNetObj_PlayerInput &CurrentInput, const CNetObj_PlayerInput &ShotInput) const override
 			{
@@ -297,6 +301,8 @@ namespace OpenKrx
 					return -1;
 				const int PreviousAttack = pCharacter->GetAttackTick();
 				auto Input = ShotInput;
+				if(m_pImmediateSwitch)
+					m_pImmediateSwitch->Apply(Input);
 				bool Fired = false;
 				for(int Step = 0; Step <= 21; ++Step)
 				{
@@ -305,6 +311,8 @@ namespace OpenKrx
 					Tick(Shot, m_ClientId, Input);
 					pCharacter = Shot.GetCharacterById(m_ClientId);
 					Fired |= pCharacter && pCharacter->GetActiveWeapon() == WEAPON_GRENADE && pCharacter->GetAttackTick() != PreviousAttack;
+					if(Step == 0 && m_pImmediateSwitch && !Fired)
+						return -1;
 					if(Frozen(pCharacter))
 						return Fired ? Step : -1;
 				}
@@ -471,9 +479,11 @@ namespace OpenKrx
 		return Search(Probe, Input, MouseRadius);
 	}
 
-	CRocketSaveDecision CRocketSave::SearchWorld(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input, float MouseRadius, bool ManualJump, bool CanFire, int ReleaseModulo, int ReleaseClock)
+	CRocketSaveDecision CRocketSave::SearchWorld(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input,
+		float MouseRadius, bool ManualJump, bool CanFire, int ReleaseModulo, int ReleaseClock,
+		const CImmediateWeaponSwitch *pImmediateSwitch)
 	{
-		const CWorldRocketProbe Probe(World, ClientId, ReleaseModulo, ReleaseClock);
+		const CWorldRocketProbe Probe(World, ClientId, ReleaseModulo, ReleaseClock, pImmediateSwitch);
 		// An already flying grenade can support the manual jump even while the
 		// original release state prevents firing again. Do not invent a shot.
 		if(ManualJump && Input.m_Jump == 0)
@@ -504,7 +514,10 @@ namespace OpenKrx
 			Result.m_Input = Input;
 			return Result;
 		}
-		return SearchWithManualJump(Probe, Input, MouseRadius, ManualJump);
+		auto Decision = SearchWithManualJump(Probe, Input, MouseRadius, ManualJump);
+		if(Decision.m_Fired && pImmediateSwitch)
+			pImmediateSwitch->Apply(Decision.m_Input);
+		return Decision;
 	}
 
 	bool CRocketSave::SafeWithoutShot(const CGameWorld &World, int ClientId, CNetObj_PlayerInput Input, bool ManualJump)
@@ -550,21 +563,23 @@ namespace OpenKrx
 		auto Restored = Output;
 		if(Valid)
 		{
+			const bool Issued = Output.m_Fire != Input.m_Fire && (Output.m_Fire & 1) &&
+					    OwnsPendingFire(Output.m_Fire, ClientId, g_Config.m_ClDummy);
+			const bool Immediate = Issued && Output.m_WantedWeapon == 0 &&
+				(Output.m_NextWeapon != Input.m_NextWeapon || Output.m_PrevWeapon != Input.m_PrevWeapon);
 			// Capture before the first automatic WantedWeapon=4 reaches controls.
 			// Persistent WantedWeapon=4 on later ticks must never replace this slot.
-			if(Output.m_WantedWeapon == WEAPON_GRENADE + 1 && Input.m_WantedWeapon != WEAPON_GRENADE + 1)
+			if(Immediate || (Output.m_WantedWeapon == WEAPON_GRENADE + 1 && Input.m_WantedWeapon != WEAPON_GRENADE + 1))
 			{
-				int Previous = Input.m_WantedWeapon ? Input.m_WantedWeapon - 1 : pCharacter->GetActiveWeapon();
+				int Previous = !Immediate && Input.m_WantedWeapon ? Input.m_WantedWeapon - 1 : pCharacter->GetActiveWeapon();
 				if(Previous == WEAPON_GRENADE)
 					Previous = pCharacter->GetActiveWeapon();
 				if(Previous >= 0 && Previous < WEAPON_NINJA && pCharacter->Core()->m_aWeapons[Previous].m_Got)
 					m_WeaponRestore.Prepare(Previous);
 			}
-			const bool Issued = Output.m_Fire != Input.m_Fire && (Output.m_Fire & 1) &&
-					    OwnsPendingFire(Output.m_Fire, ClientId, g_Config.m_ClDummy);
 			if(Issued && m_WeaponRestore.Weapon() >= 0)
 			{
-			m_WeaponRestore.OnKrxIssued(AttackTick);
+				m_WeaponRestore.OnKrxIssued(AttackTick);
 				m_ShotInputTick = pGameClient->m_Tas.Active() ? Authoritative.GameTick() + 1 : pGameClient->Client()->PredGameTick(g_Config.m_ClDummy);
 			}
 			const auto *pPredicted = pGameClient->KrxPredictedWorld().GetCharacterById(ClientId);
@@ -630,6 +645,12 @@ namespace OpenKrx
 			return Input;
 		ManualJump = ManualJump && g_Config.m_RocketPreserveJump && Input.m_Jump == 0;
 		CanFire = CanFire && !(Input.m_Fire & 1) && pAuthoritative->Core()->m_aWeapons[WEAPON_GRENADE].m_Got;
+		if(CanFire && !pGameClient->m_Tas.Active())
+		{
+			const int Slot = g_Config.m_ClDummy;
+			CanFire = !pGameClient->m_Controls.m_aPhysicalFire[Slot] &&
+				CountInput(pGameClient->m_Controls.m_aLastData[Slot].m_Fire, Input.m_Fire).m_Presses == 0;
+		}
 		if(!CanFire && !ManualJump)
 			return Input;
 		CGameWorld &Source = pGameClient->KrxPredictedWorld();
@@ -639,23 +660,34 @@ namespace OpenKrx
 		PrepareRocketWorld(pGameClient, Snapshot);
 		const auto Start = std::chrono::steady_clock::now();
 		thread_local std::mt19937 Generator(std::random_device{}());
-		const int ReleaseModulo = std::uniform_int_distribution<int>(1, 5)(Generator);
+		const auto ImmediateSwitch = CanFire ? ImmediateWeaponSwitch(*pGameClient, ClientId, Input, WEAPON_GRENADE) : std::nullopt;
+		const int ReleaseModulo = ImmediateSwitch ? 1 : std::uniform_int_distribution<int>(1, 5)(Generator);
 		const int ReleaseClock = pGameClient->KrxGameWorld().GameTick();
-		auto Decision = SearchWorld(Snapshot, ClientId, Input, pGameClient->m_Controls.GetMaxMouseDistance(), ManualJump, CanFire, ReleaseModulo, ReleaseClock);
+		auto Decision = SearchWorld(Snapshot, ClientId, Input, pGameClient->m_Controls.GetMaxMouseDistance(),
+			ManualJump, CanFire, ReleaseModulo, ReleaseClock, ImmediateSwitch ? &*ImmediateSwitch : nullptr);
+		if(Decision.m_Fired && !ImmediateSwitch && !pGameClient->m_Tas.Active())
+		{
+			const auto *pSnap = pGameClient->m_Snap.m_pLocalCharacter;
+			const bool Ready = pSnap->m_Weapon == WEAPON_GRENADE && RocketShotReady(Source.GetCharacterById(ClientId), pAuthoritative) &&
+				WeaponOnDirectInput(Source, ClientId, Decision.m_Input) == WEAPON_GRENADE &&
+				WeaponOnDirectInput(pGameClient->KrxGameWorld(), ClientId, Decision.m_Input) == WEAPON_GRENADE;
+			Decision = RequireReadyShot(Decision, Input, Ready);
+		}
 		DefensiveIntent |= Decision.m_Triggered || Decision.m_Fired || Decision.m_KeptManualJump ||
 				   Decision.m_Input.m_WantedWeapon != Input.m_WantedWeapon;
 		const auto Micros = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - Start).count();
 		if(g_Config.m_AvoidDebug && (Decision.m_Triggered || Decision.m_KeptManualJump || ManualJump || Micros > 20000))
 		{
 			const auto *pLocal = Source.GetCharacterById(ClientId);
-			dbg_msg("rocket-save", "cid=%d tick=%d pos=%.0f,%.0f trigger=%d fired=%d baseline=%d best=%d hook=%d fire=%d->%d aim=%d,%d->%d,%d weapon=%d wanted=%d took=%lldus manual_jump=%d jump=%d->%d kept_jump=%d no_shot_jump_life=%d issued_press=%d reload=%d attack_tick=%d",
+			dbg_msg("rocket-save", "cid=%d tick=%d pos=%.0f,%.0f trigger=%d fired=%d baseline=%d best=%d hook=%d fire=%d->%d aim=%d,%d->%d,%d weapon=%d wanted=%d took=%lldus manual_jump=%d jump=%d->%d kept_jump=%d no_shot_jump_life=%d issued_press=%d reload=%d attack_tick=%d immediate_switch=%d next_weapon=%d prev_weapon=%d",
 				ClientId, Source.GameTick(), pLocal->m_Pos.x, pLocal->m_Pos.y,
 				Decision.m_Triggered, Decision.m_Fired, Decision.m_BaselineLife, Decision.m_BestLife,
 				Input.m_Hook, Input.m_Fire, Decision.m_Input.m_Fire, Input.m_TargetX, Input.m_TargetY,
 				Decision.m_Input.m_TargetX, Decision.m_Input.m_TargetY, pLocal->GetActiveWeapon(),
 				Decision.m_Input.m_WantedWeapon, (long long)Micros, ManualJump,
 				Input.m_Jump, Decision.m_Input.m_Jump, Decision.m_KeptManualJump, Decision.m_ManualJumpLife,
-				Decision.m_Fired, pLocal->DiagnosticReloadTimer(), pLocal->GetAttackTick());
+				Decision.m_Fired, pLocal->DiagnosticReloadTimer(), pLocal->GetAttackTick(), Decision.m_Fired && ImmediateSwitch.has_value(),
+				Decision.m_Input.m_NextWeapon, Decision.m_Input.m_PrevWeapon);
 		}
 		if(Decision.m_Fired)
 		{

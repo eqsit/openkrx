@@ -180,16 +180,12 @@ namespace OpenKrx
 		// 0x1402d115c and 0x1402d11a4: both stored outputs and every survival
 		// probe use Hook=1, including aim assist. Scoring an unhooked input here
 		// makes the scan miss precisely the anchors that could rescue the tee.
-		const bool MayElide = World.CanElideIndependentProbes();
 		CNetObj_PlayerInput BestAssist = Input;
 		CNetObj_PlayerInput BestAuto = Input;
 		BestAssist.m_Hook = 1;
 		BestAuto.m_Hook = 1;
 		int AssistLife = 0;
 		int AutoLife = 0;
-		const auto OutputsFixed = [&] {
-			return AssistLife == CBlatantPlan::SAFE && AutoLife == CBlatantPlan::SAFE;
-		};
 		float AssistDot = -20.0f;
 		const vec2 Mouse = normalize(InputAim(Input));
 		float Fov = static_cast<float>(m_Settings.m_Fov) * pi / 180.0f;
@@ -204,10 +200,7 @@ namespace OpenKrx
 		const float Center = std::atan2(MouseAim.y, MouseAim.x);
 		const float End = Center + Fov * 0.5f;
 		const float Radius = World.HookLength() - 28.0f;
-		// SAFE is the maximum ConstantLife result. Both selectors require a
-		// strictly greater lifespan, so once every enabled output is SAFE no
-		// later candidate can replace it. Preserve scan order until that point.
-		for(float Angle = Center - Fov * 0.5f; Angle < End && !(MayElide && OutputsFixed()); Angle += Step)
+		for(float Angle = Center - Fov * 0.5f; Angle < End; Angle += Step)
 		{
 			std::optional<vec2> Aim;
 			vec2 Hit;
@@ -226,20 +219,12 @@ namespace OpenKrx
 				continue;
 			for(const int Direction : {-1, 0, 1})
 			{
-				if(MayElide && OutputsFixed())
-					break;
 				CNetObj_PlayerInput Candidate = Input;
 				Candidate.m_Direction = Direction;
 				Candidate.m_TargetX = static_cast<int>(Hit.x);
 				Candidate.m_TargetY = static_cast<int>(Hit.y);
 				Candidate.m_Hook = 1;
 				const float Dot = dot(normalize(Hit), Mouse);
-				// Once Auto is SAFE, a rejected Assist dot cannot improve either
-				// candidate or either cached ESP point. Both points are observable
-				// in new KRX even when their input-output toggles are disabled.
-				// Keep every original probe for adapters with possible side effects.
-				if(MayElide && AutoLife == CBlatantPlan::SAFE && !(Dot > AssistDot))
-					continue;
 				// 0x1402d1060 uses a literal 26 here, independently of Check Ticks.
 				const int Life = ConstantLife(World, Candidate, 26);
 				if(Dot > AssistDot && Life > AssistLife)
@@ -398,14 +383,9 @@ namespace OpenKrx
 		if(m_Settings.m_TrackPoint && m_TrackPoint)
 			AimAt(Input, *m_TrackPoint, World.Position());
 
-		// The reference evaluates Greedy first. An independent world can
-		// skip that result when the current input is already safe.
-		std::optional<CBlatantPlan> Guard;
-		if(!World.CanElideIndependentProbes())
-		{
-			Guard = Greedy(World, Input, m_Settings.m_CheckTicks, m_TrackPoint);
-			m_Diagnostic.m_GreedyLife = Guard->m_Life;
-		}
+		// Ultimate 0x14032d600: evaluate the greedy guard before the held input.
+		auto Guard = Greedy(World, Input, m_Settings.m_CheckTicks, m_TrackPoint);
+		m_Diagnostic.m_GreedyLife = Guard.m_Life;
 		m_Diagnostic.m_ConstantLife = ConstantLife(World, Input, m_Settings.m_KickInTicks);
 		if(m_Diagnostic.m_ConstantLife == CBlatantPlan::SAFE)
 		{
@@ -414,14 +394,11 @@ namespace OpenKrx
 			return m_Settings.m_AutoDrag ? AutoDrag(World, Input, MouseAim) : Input;
 		}
 
-		if(!Guard)
-			Guard = Greedy(World, Input, m_Settings.m_CheckTicks, m_TrackPoint);
-		m_Diagnostic.m_GreedyLife = Guard->m_Life;
-		if(Guard->m_Life == CBlatantPlan::SAFE)
+		if(Guard.m_Life == CBlatantPlan::SAFE)
 		{
 			m_LastDecisionLife = CBlatantPlan::SAFE;
 			m_Diagnostic.m_pReason = "greedy_safe";
-			m_vLastPlan = std::move(Guard->m_vInputs);
+			m_vLastPlan = std::move(Guard.m_vInputs);
 			return m_Settings.m_AutoDrag ? AutoDrag(World, Input, MouseAim) : Input;
 		}
 

@@ -40,6 +40,7 @@ public:
 	CNetObj_PlayerInput m_aLastData[NUM_DUMMIES];
 	// Physical key state stays separate from Avoid's injected hook input.
 	int m_aPhysicalHook[NUM_DUMMIES] = {};
+	bool m_aPhysicalFire[NUM_DUMMIES]{};
 	int m_PhysicalJump = 0;
 	bool m_ManualJumpConsumed = false;
 	int m_aInputDirectionLeft[NUM_DUMMIES];

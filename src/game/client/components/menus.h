@@ -588,7 +588,7 @@ protected:
 	int m_SelectedTeeProfile = -1;
 	bool m_TeeProfilesLoaded = false;
 	bool m_TeeProfilesWritable = true;
-	bool m_TeeProfileDummy = false;
+	bool m_EnableProfileDeleting = false;
 	const char *m_pTeeProfileStatus = nullptr;
 	void LoadTeeProfiles();
 	bool SaveTeeProfiles(std::vector<CTeeProfile> vProfiles);

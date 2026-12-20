@@ -35,7 +35,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 	{
 		Tabs.VSplitLeft(TabWidth, &Button, &Tabs);
 		const int Corners = Index == 0 ? IGraphics::CORNER_L : Index == 5 ? IGraphics::CORNER_R : IGraphics::CORNER_NONE;
-		if(DoButton_MenuTab(&s_aTabs[Index], Localize(apTabs[Index]), g_Config.m_KrxMenuTab == Index, &Button,
+		if(DoButton_MenuTab(&s_aTabs[Index], apTabs[Index], g_Config.m_KrxMenuTab == Index, &Button,
 			   Corners, nullptr, nullptr, nullptr, nullptr, 4.0f))
 			g_Config.m_KrxMenuTab = Index;
 	}
@@ -107,7 +107,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 		Body.HSplitTop(20.0f, &Row, &Body);
 		if(Indent)
 			Row.VSplitLeft(20.0f, nullptr, &Row);
-		Ui()->DoScrollbarOption(&Value, &Value, &Row, Localize(pText), Min, Max,
+		Ui()->DoScrollbarOption(&Value, &Value, &Row, Localize(pText, "KRX"), Min, Max,
 			Logarithmic ? static_cast<const IScrollbarScale *>(&CUi::ms_LogarithmicScrollbarScale) : &CUi::ms_LinearScrollbarScale, Flags);
 		if(pTip)
 			Ui()->DoToolTip(&Value, &Row, Localize(pTip));
@@ -142,12 +142,12 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 		if(pSecondTip)
 			Ui()->DoToolTip(&Second, &RightRow, Localize(pSecondTip));
 	};
-	const auto FlatSlider = [&](int &Value, const char *pText, int Min, int Max, const char *pTip = nullptr) {
+	const auto FlatSlider = [&](int &Value, const char *pFormat, int Min, int Max, const char *pTip = nullptr) {
 		Body.HSplitTop(20.0f, &Row, &Body);
 		CUIRect Label;
 		Row.VSplitMid(&Label, &Row);
 		char aLabel[256];
-		str_format(aLabel, sizeof(aLabel), "%s: %d", Localize(pText), Value);
+		str_format(aLabel, sizeof(aLabel), Localize(pFormat), Value);
 		Ui()->DoLabel(&Label, aLabel, 13.0f, TEXTALIGN_ML);
 		const float Position = Ui()->DoScrollbarH(&Value, &Row, (Value - Min) / (float)(Max - Min));
 		Value = Min + (int)(Position * (Max - Min) + .1f);
@@ -156,7 +156,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 	};
 	static CButtonContainer s_aColorReset[32];
 	const auto Color = [&](unsigned &Value, const char *pText, int Index, unsigned Default) {
-		DoLine_ColorPicker(&s_aColorReset[Index], 25.0f, 14.0f, g_Config.m_KrxMenuTab == 4 ? 2.0f : 0.0f, &Body, Localize(pText), &Value,
+		DoLine_ColorPicker(&s_aColorReset[Index], 25.0f, 14.0f, g_Config.m_KrxMenuTab == 4 ? 2.0f : 0.0f, &Body, pText, &Value,
 			color_cast<ColorRGBA>(ColorHSLA(Default)), false);
 	};
 	const auto Choice = [&](int &Value, const char *pText, const char **ppNames, int Count, int Index, bool Indent = false) {
@@ -199,27 +199,25 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 
 	if(g_Config.m_KrxMenuTab == 0)
 	{
-		const float MainHeight = (g_Config.m_KrxAimbotTargetGlow ? 240.0f : 185.0f) + (g_Config.m_KrxAimbotAdvancedSettings ? 80.0f : 0.0f);
+		const float MainHeight = (g_Config.m_KrxAimbotTargetGlow ? 240.0f : 185.0f) + (g_Config.m_KrxAimbotAdvancedSettings ? 40.0f : 0.0f);
 		if(Card(Left, MainHeight, "Main", "https://krxclient.gitbook.io/docs/features/aimbot"))
 		{
-			Check(g_Config.m_KrxAimbot, "Enable");
-			Check(g_Config.m_KrxAimbotDrawFov, "Draw FOV");
-			Check(g_Config.m_KrxAimbotTargetBox, "Target Box");
-			Check(g_Config.m_KrxAimbotTargetGlow, "Target Glow");
+			Check(g_Config.m_KrxAimbot, "Enable", false, "Enables aimbot globally");
+			Check(g_Config.m_KrxAimbotDrawFov, "Draw FOV", false, "Draws field of view for aimbot");
+			Check(g_Config.m_KrxAimbotTargetBox, "Target Box", false, "Draws a box around the target");
+			Check(g_Config.m_KrxAimbotTargetGlow, "Target Glow", false, "Changes player color creating a glow effect");
 			if(g_Config.m_KrxAimbotTargetGlow)
 			{
 				Color(g_Config.m_KrxAimbotTargetGlowWeaponColor, "Weapon", 6, 0x00ff80);
 				Color(g_Config.m_KrxAimbotTargetGlowHookColor, "Hook", 7, 0x00ff80);
 			}
 			Check(g_Config.m_KrxAimbotAutoShootKey, "Auto Shoot", false, "Toggle auto shoot for weapons");
-			Check(g_Config.m_KrxAimbotPerfectSilent, "Perfect Silent", false, "Only for 25 TPS servers; automatic shots and hooks wait for an even predicted tick");
-			Check(g_Config.m_KrxAimbotAdvancedSettings, "Advanced Settings");
+			Check(g_Config.m_KrxAimbotPerfectSilent, "Perfect Silent", false, "Important tooltip! Only works with AutoHook/Shoot!! Might delay hooking/shooting by 1 tick!! Only works on low bandwidth servers(25tps)!");
+			Check(g_Config.m_KrxAimbotAdvancedSettings, "Advanced Settings", false, "Enables changing settings of aimbot for advanced users");
 			if(g_Config.m_KrxAimbotAdvancedSettings)
 			{
-				Slider(g_Config.m_KrxAimbotMinShootLength, "Min Shoot Delay", 1, 10, true);
-				Slider(g_Config.m_KrxAimbotMaxShootLength, "Max Shoot Delay", 1, 10, true);
-				Slider(g_Config.m_KrxAimbotShotPercentage, "Shot Chance (%)", 1, 100, true);
-				Check(g_Config.m_KrxAimbotAutoHookKey, "Auto Hook", true);
+				Slider(g_Config.m_KrxAimbotMinShootLength, "Min Shoot Delay", 1, 10, true, "Minimal amount of ticks for fire button to be held for");
+				Slider(g_Config.m_KrxAimbotMaxShootLength, "Max Shoot Delay", 1, 10, true, "Maximal amount of ticks for fire button to be held for");
 			}
 		}
 		if(Card(Left, 110.0f, "Hotkeys"))
@@ -231,32 +229,39 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 		struct CWeaponSettings
 		{
 			const char *m_pName;
+			const char *m_pEnableTip, *m_pFovTip, *m_pSilentTip, *m_pFriendsTip;
 			int *m_pEnable, *m_pFov, *m_pPriority, *m_pSilent, *m_pIgnoreFriends;
 		};
 		const CWeaponSettings aWeapons[] = {
-			{"Hook", &g_Config.m_KrxAimbotWeaponHook, &g_Config.m_KrxAimbotFovHook, &g_Config.m_KrxAimbotTargetPriorityHook, &g_Config.m_KrxAimbotSilentHook, &g_Config.m_KrxAimbotIgnoreFriendsHook},
-			{"Hammer", &g_Config.m_KrxAimbotWeaponHammer, &g_Config.m_KrxAimbotFovHammer, &g_Config.m_KrxAimbotTargetPriorityHammer, &g_Config.m_KrxAimbotSilentHammer, &g_Config.m_KrxAimbotIgnoreFriendsHammer},
-			{"Pistol", &g_Config.m_KrxAimbotWeaponGun, &g_Config.m_KrxAimbotFovGun, &g_Config.m_KrxAimbotTargetPriorityGun, &g_Config.m_KrxAimbotSilentGun, &g_Config.m_KrxAimbotIgnoreFriendsGun},
-			{"Shotgun", &g_Config.m_KrxAimbotWeaponShotgun, &g_Config.m_KrxAimbotFovShotgun, &g_Config.m_KrxAimbotTargetPriorityShotgun, &g_Config.m_KrxAimbotSilentShotgun, &g_Config.m_KrxAimbotIgnoreFriendsShotgun},
-			{"Grenade", &g_Config.m_KrxAimbotWeaponGrenade, &g_Config.m_KrxAimbotFovGrenade, &g_Config.m_KrxAimbotTargetPriorityGrenade, &g_Config.m_KrxAimbotSilentGrenade, &g_Config.m_KrxAimbotIgnoreFriendsGrenade},
-			{"Laser", &g_Config.m_KrxAimbotWeaponLaser, &g_Config.m_KrxAimbotFovLaser, &g_Config.m_KrxAimbotTargetPriorityLaser, &g_Config.m_KrxAimbotSilentLaser, &g_Config.m_KrxAimbotIgnoreFriendsLaser},
+			{"Hook", "Enables aimbot for hook", "Field of View for hook", "Enables silent aim for hook", "Ignores tees in friend list for hook",
+				&g_Config.m_KrxAimbotWeaponHook, &g_Config.m_KrxAimbotFovHook, &g_Config.m_KrxAimbotTargetPriorityHook, &g_Config.m_KrxAimbotSilentHook, &g_Config.m_KrxAimbotIgnoreFriendsHook},
+			{"Hammer", "Enables aimbot for hammer", "Field of View for hammer", "Enables silent aim for hammer", "Ignores tees in friend list for hammer",
+				&g_Config.m_KrxAimbotWeaponHammer, &g_Config.m_KrxAimbotFovHammer, &g_Config.m_KrxAimbotTargetPriorityHammer, &g_Config.m_KrxAimbotSilentHammer, &g_Config.m_KrxAimbotIgnoreFriendsHammer},
+			{"Pistol", "Enables aimbot for gun", "Field of View for gun", "Enables silent aim for gun", "Ignores tees in friend list for gun",
+				&g_Config.m_KrxAimbotWeaponGun, &g_Config.m_KrxAimbotFovGun, &g_Config.m_KrxAimbotTargetPriorityGun, &g_Config.m_KrxAimbotSilentGun, &g_Config.m_KrxAimbotIgnoreFriendsGun},
+			{"Shotgun", "Enables aimbot for shotgun", "Field of View for shotgun", "Enables silent aim for shotgun", "Ignores tees in friend list for shotgun",
+				&g_Config.m_KrxAimbotWeaponShotgun, &g_Config.m_KrxAimbotFovShotgun, &g_Config.m_KrxAimbotTargetPriorityShotgun, &g_Config.m_KrxAimbotSilentShotgun, &g_Config.m_KrxAimbotIgnoreFriendsShotgun},
+			{"Grenade", "Enables aimbot for grenade", "Field of View for grenade", "Enables silent aim for grenade", "Ignores tees in friend list for grenade",
+				&g_Config.m_KrxAimbotWeaponGrenade, &g_Config.m_KrxAimbotFovGrenade, &g_Config.m_KrxAimbotTargetPriorityGrenade, &g_Config.m_KrxAimbotSilentGrenade, &g_Config.m_KrxAimbotIgnoreFriendsGrenade},
+			{"Laser", "Enables aimbot for laser", "Field of View for laser", "Enables silent aim for laser", "Ignores tees in friend list for laser",
+				&g_Config.m_KrxAimbotWeaponLaser, &g_Config.m_KrxAimbotFovLaser, &g_Config.m_KrxAimbotTargetPriorityLaser, &g_Config.m_KrxAimbotSilentLaser, &g_Config.m_KrxAimbotIgnoreFriendsLaser},
 		};
 		for(int Index = 0; Index < 6; ++Index)
 		{
 			const auto &Weapon = aWeapons[Index];
 			if(Card(Right, *Weapon.m_pEnable ? (Index == 0 || Index == 4 ? 165.0f : 145.0f) : 65.0f, Weapon.m_pName))
 			{
-				Check(*Weapon.m_pEnable, "Enable");
+				Check(*Weapon.m_pEnable, "Enable", false, Weapon.m_pEnableTip);
 				if(*Weapon.m_pEnable)
 				{
-					Slider(*Weapon.m_pFov, "FOV", 1, 315);
-					Check(*Weapon.m_pPriority, *Weapon.m_pPriority ? "Target Priority: Closest to Player" : "Target Priority: Closest to Crosshair");
-					Check(*Weapon.m_pSilent, "Silent");
-					Check(*Weapon.m_pIgnoreFriends, "Ignore Friends");
+					Slider(*Weapon.m_pFov, "FOV", 1, 315, false, Weapon.m_pFovTip);
+					Check(*Weapon.m_pPriority, *Weapon.m_pPriority ? "Target Priority: Closest to Player" : "Target Priority: Closest to Crosshair", false, "Changes priority of distance check");
+					Check(*Weapon.m_pSilent, "Silent", false, Weapon.m_pSilentTip);
+					Check(*Weapon.m_pIgnoreFriends, "Ignore Friends", false, Weapon.m_pFriendsTip);
 					if(Index == 0)
-						Slider(g_Config.m_KrxAimbotAccuracy, "Accuracy", 1, 200);
+						Slider(g_Config.m_KrxAimbotAccuracy, "Accuracy", 1, 200, false, "Accuracy for edge aimbot hook");
 					if(Index == 4)
-						Check(g_Config.m_KrxAimbotGrenadeMovePrediction, "Grenade move pred");
+						Check(g_Config.m_KrxAimbotGrenadeMovePrediction, "Grenade move pred", false, "Special movement prediction for grenade aimbot");
 				}
 			}
 		}
@@ -325,7 +330,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 		}
 		if(Card(Left, 65.0f + 20.0f * g_Config.m_KrxAutoShotgun + (g_Config.m_KrxAutoShotgun && g_Config.m_KrxAutoShotgunAdvanced ? 120.0f : 0.0f), "Auto Shotgun"))
 		{
-			Check(g_Config.m_KrxAutoShotgun, "Enable");
+			Check(g_Config.m_KrxAutoShotgun, "Enable", false, "Shoots shotgun to hit u");
 			if(g_Config.m_KrxAutoShotgun)
 			{
 				Check(g_Config.m_KrxAutoShotgunAdvanced, "Advanced settings");
@@ -342,7 +347,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 		}
 		if(Card(Left, 65.0f + 40.0f * g_Config.m_KrxUnfreezeBot + (g_Config.m_KrxUnfreezeBot && g_Config.m_KrxUnfreezeBotAdvanced ? 120.0f : 0.0f), "Auto Unfreeze"))
 		{
-			Check(g_Config.m_KrxUnfreezeBot, "Enable");
+			Check(g_Config.m_KrxUnfreezeBot, "Enable", false, "Shoots rifle to auto unfreeze you");
 			if(g_Config.m_KrxUnfreezeBot)
 			{
 				Check(g_Config.m_KrxUnfreezeBotEsp, "ESP");
@@ -364,7 +369,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			if(g_Config.m_KrxFakeAim)
 			{
 				Check(g_Config.m_KrxFakeAimSendAlways, "Send always");
-				Check(g_Config.m_KrxFakeAimVisible, "Visible");
+				Check(g_Config.m_KrxFakeAimVisible, "Visible", false, "Will show the fake aim on your screen");
 				const char *apModes[] = {"Mouse pos", "Robot aim", "Spinbot", "Random", "Fake angles", "Aimbot troll aim"};
 				Choice(g_Config.m_KrxFakeAimMode, "", apModes, 6, 1);
 				if(g_Config.m_KrxFakeAimMode == 2)
@@ -392,7 +397,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			}
 			Check(g_Config.m_KrxAutoTeam, "Auto team", false, "Automatically joins a team and locks it");
 			if(g_Config.m_KrxAutoTeam)
-				FlatSlider(g_Config.m_KrxAutoTeamPreferred, "Team", 0, 63, "Preferred team number");
+				FlatSlider(g_Config.m_KrxAutoTeamPreferred, "Team: %d", 0, 63, "Preferred team number");
 			Check(g_Config.m_KrxAntiAfk, "Anti afk");
 			if(g_Config.m_KrxAntiAfk)
 				LogSlider(g_Config.m_KrxAntiAfkSeconds, "Seconds", 1, 300, true, "Duration in seconds for getting afk on a server");
@@ -421,7 +426,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			Check(g_Config.m_KrxChatRepeater, "Chat Repeater");
 			if(g_Config.m_KrxChatRepeater)
 			{
-				FlatSlider(g_Config.m_KrxChatRepeaterLength, "Min Message Length", 1, 20);
+				FlatSlider(g_Config.m_KrxChatRepeaterLength, "Min Message Length: %d", 1, 20);
 				Slider(g_Config.m_KrxChatRepeaterCooldown, "Cooldown (seconds)", 5, 10);
 			}
 		}
@@ -436,7 +441,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 				Check(g_Config.m_KrxIdStealerSkin, "Steal Skin");
 				Check(g_Config.m_KrxIdStealerFlag, "Steal Flag");
 				Check(g_Config.m_KrxIdStealerEmote, "Steal Eye Emote");
-				FlatSlider(g_Config.m_KrxIdStealerSpeed, "Stealer Speed", 5, 60);
+				FlatSlider(g_Config.m_KrxIdStealerSpeed, "Stealer Speed: %d sec", 5, 60);
 			}
 		}
 		if(Card(Right, g_Config.m_KrxGhostMove ? 145.0f : 65.0f, "Ghost Move"))
@@ -495,39 +500,39 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			Check(g_Config.m_KrxFeaturesHud, "Features HUD", false, "Hides the HUD with features (Aimbot, Avoid, ...)");
 			if(g_Config.m_KrxFeaturesHud)
 			{
-				Check(g_Config.m_KrxFeaturesHudSegmented, "Segmented");
-				Slider(g_Config.m_KrxFeaturesHudOpacity, "Opacity", 1, 100);
-				Slider(g_Config.m_KrxFeaturesHudFontSize, "Font size", 1, 10);
-				Slider(g_Config.m_KrxFeaturesHudGradientSpeed, "Speed", 1, 100);
+				Check(g_Config.m_KrxFeaturesHudSegmented, "Segmented", false, "Text is rendered char by char allowing smoother gradient color");
+				Slider(g_Config.m_KrxFeaturesHudOpacity, "Opacity", 1, 100, false, "How transparent the features hud bg is");
+				Slider(g_Config.m_KrxFeaturesHudFontSize, "Font size", 1, 10, false, "Size of feature names");
+				Slider(g_Config.m_KrxFeaturesHudGradientSpeed, "Speed", 1, 100, false, "How fast the gradient color will progress");
 				Color(g_Config.m_KrxFeaturesHudGradientStartColor, "Start", 8, 0x55ff80);
 				Color(g_Config.m_KrxFeaturesHudGradientEndColor, "End", 9, 0x55ff42);
-				Check(g_Config.m_KrxFeaturesHudGradientRainbow, "Rainbow");
+				Check(g_Config.m_KrxFeaturesHudGradientRainbow, "Rainbow", false, "Enables rainbow color for the features HUD");
 			}
 			Check(g_Config.m_KrxNotifications, "Notifications", false, "Shows notifications in top right corner from bots");
-			Check(g_Config.m_KrxTasHud, "TAS HUD");
+			Check(g_Config.m_KrxTasHud, "TAS HUD", false, "Hides the TAS HUD");
 		}
 		if(Card(Left, g_Config.m_KrxWatermark ? 180.0f : 65.0f, "Watermark"))
 		{
-			Check(g_Config.m_KrxWatermark, "Enable");
+			Check(g_Config.m_KrxWatermark, "Enable", false, "Shows a KRX watermark");
 			if(g_Config.m_KrxWatermark)
 			{
-				Check(g_Config.m_KrxWatermarkSegmented, "Segmented");
-				Slider(g_Config.m_KrxWatermarkGradientSpeed, "Speed", 1, 100);
+				Check(g_Config.m_KrxWatermarkSegmented, "Segmented", false, "Text is rendered char by char allowing smoother gradient color");
+				Slider(g_Config.m_KrxWatermarkGradientSpeed, "Speed", 1, 100, false, "How fast the gradient color will progress");
 				Color(g_Config.m_KrxWatermarkGradientStartColor, "Start", 10, 0x55ff80);
 				Color(g_Config.m_KrxWatermarkGradientEndColor, "End", 11, 0x55ff42);
-				Check(g_Config.m_KrxWatermarkGradientRainbow, "Rainbow");
+				Check(g_Config.m_KrxWatermarkGradientRainbow, "Rainbow", false, "Enables rainbow color for the watermark");
 			}
 		}
 		if(Card(Left, g_Config.m_KrxNowPlayingHud ? 180 : 65, "Now Playing HUD"))
 		{
-			Check(g_Config.m_KrxNowPlayingHud, "Enable");
+			Check(g_Config.m_KrxNowPlayingHud, "Enable", false, "Shows a now playing hud showing currently playing song");
 			if(g_Config.m_KrxNowPlayingHud)
 			{
-				Check(g_Config.m_KrxNowPlayingSegmented, "Segmented");
-				Slider(g_Config.m_KrxNowPlayingGradientSpeed, "Speed", 1, 100);
+				Check(g_Config.m_KrxNowPlayingSegmented, "Segmented", false, "Text is rendered char by char allowing smoother gradient color");
+				Slider(g_Config.m_KrxNowPlayingGradientSpeed, "Speed", 1, 100, false, "How fast the gradient color will progress");
 				Color(g_Config.m_KrxNowPlayingGradientStartColor, "Start", 26, 0x55ff80);
 				Color(g_Config.m_KrxNowPlayingGradientEndColor, "End", 27, 0x55ff42);
-				Check(g_Config.m_KrxNowPlayingGradientRainbow, "Rainbow");
+				Check(g_Config.m_KrxNowPlayingGradientRainbow, "Rainbow", false, "Enables rainbow color for the now playing hud");
 			}
 		}
 		if(Card(Left, g_Config.m_KrxCustomTheme ? 140.0f : 65.0f, "Custom Menu"))
@@ -568,9 +573,9 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			{
 				Check(g_Config.m_ClFrozenTeesHudSkins, "Use Skins Instead of Ninja Tees");
 				Check(g_Config.m_ClFrozenTeesOnlyInteam, "Only Show After Joining a Team");
-				FlatSlider(g_Config.m_ClFrozenTeesMaxRows, "Max Rows", 1, 6);
+				FlatSlider(g_Config.m_ClFrozenTeesMaxRows, "Max Rows: %d", 1, 6);
 				// Original visual slider spans 8..27 although registry clamps at20.
-				FlatSlider(g_Config.m_ClFrozenTeesSize, "Tee Size", 8, 27);
+				FlatSlider(g_Config.m_ClFrozenTeesSize, "Tee Size: %d", 8, 27);
 				Body.HSplitTop(20.0f, &Row, &Body);
 				CUIRect CountFrozen;
 				Row.VSplitMid(&Row, &CountFrozen);
@@ -623,7 +628,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 				Check(g_Config.m_KrxDrawAimLinesShotgun, "Shotgun");
 				Check(g_Config.m_KrxDrawAimLinesGrenade, "Grenade");
 				Check(g_Config.m_KrxDrawAimLinesLaser, "Laser");
-				FlatSlider(g_Config.m_KrxDrawAimLinesAlpha, "Alpha", 0, 100);
+				FlatSlider(g_Config.m_KrxDrawAimLinesAlpha, "Alpha: %d", 0, 100);
 			}
 		}
 		if(Card(Right, g_Config.m_KrxDrawBulletLines ? 160.0f : 65.0f, "Bullet Lines"))
@@ -635,7 +640,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 				Check(g_Config.m_KrxDrawBulletLinesGun, "Pistol");
 				Check(g_Config.m_KrxDrawBulletLinesShotgun, "Shotgun");
 				Check(g_Config.m_KrxDrawBulletLinesGrenade, "Grenade");
-				FlatSlider(g_Config.m_KrxDrawBulletLinesAlpha, "Alpha", 0, 100);
+				FlatSlider(g_Config.m_KrxDrawBulletLinesAlpha, "Alpha: %d", 0, 100);
 			}
 		}
 		const bool Rainbow = (g_Config.m_KrxCustomColorTee && g_Config.m_KrxCustomColorTeeRainbow) ||
@@ -643,30 +648,30 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 				     (g_Config.m_KrxCustomColorWeapon && g_Config.m_KrxCustomColorWeaponRainbow);
 		if(Card(Right, 105.0f + 50.0f * (g_Config.m_KrxCustomColorTee + g_Config.m_KrxCustomColorHook + g_Config.m_KrxCustomColorWeapon) + (Rainbow ? 20.0f : 0.0f), "Custom Colors"))
 		{
-			Check(g_Config.m_KrxCustomColorTee, "Tee");
+			Check(g_Config.m_KrxCustomColorTee, "Tee", false, "Enables custom color for tee");
 			if(g_Config.m_KrxCustomColorTee)
 			{
 				Color(g_Config.m_KrxCustomColorTeeCol, "Color", 2, 0x55ff80);
-				Check(g_Config.m_KrxCustomColorTeeRainbow, "Rainbow", true);
+				Check(g_Config.m_KrxCustomColorTeeRainbow, "Rainbow", true, "Enables rainbow color for tee");
 			}
-			Check(g_Config.m_KrxCustomColorHook, "Hook");
+			Check(g_Config.m_KrxCustomColorHook, "Hook", false, "Enables custom color for hook");
 			if(g_Config.m_KrxCustomColorHook)
 			{
 				Color(g_Config.m_KrxCustomColorHookCol, "Color", 3, 0x55ff80);
-				Check(g_Config.m_KrxCustomColorHookRainbow, "Rainbow", true);
+				Check(g_Config.m_KrxCustomColorHookRainbow, "Rainbow", true, "Enables rainbow color for hook");
 			}
-			Check(g_Config.m_KrxCustomColorWeapon, "Weapon");
+			Check(g_Config.m_KrxCustomColorWeapon, "Weapon", false, "Enables custom color for weapon");
 			if(g_Config.m_KrxCustomColorWeapon)
 			{
 				Color(g_Config.m_KrxCustomColorWeaponCol, "Color", 4, 0x55ff80);
-				Check(g_Config.m_KrxCustomColorWeaponRainbow, "Rainbow", true);
+				Check(g_Config.m_KrxCustomColorWeaponRainbow, "Rainbow", true, "Enables rainbow color for weapon");
 			}
 			if(Rainbow)
-				Slider(g_Config.m_KrxCustomColorRainbowSpeed, "Rainbow speed", 1, 100);
+				Slider(g_Config.m_KrxCustomColorRainbowSpeed, "Rainbow speed", 1, 100, false, "How fast the rainbow color will progress");
 		}
 		if(Card(Right, g_Config.m_KrxCustomFreezeColorTee ? 90.0f : 70.0f, "Custom Frozen Color"))
 		{
-			Check(g_Config.m_KrxCustomFreezeColorTee, "Enable");
+			Check(g_Config.m_KrxCustomFreezeColorTee, "Enable", false, "Enables custom color for frozen tees");
 			if(g_Config.m_KrxCustomFreezeColorTee)
 				Color(g_Config.m_KrxCustomFreezeColorTeeCol, "Color", 5, 0x55ff80);
 		}
@@ -723,9 +728,11 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 	}
 	else if(g_Config.m_KrxMenuTab == 3)
 	{
-		const auto Action = [&](const char *pText, int Index, bool Active = false) {
+		const auto Action = [&](const char *pText, int Index, bool Active = false, const char *pTip = nullptr) {
 			static CButtonContainer s_aActions[8];
 			Body.HSplitTop(20, &Row, &Body);
+			if(pTip)
+				Ui()->DoToolTip(&s_aActions[Index], &Row, Localize(pTip));
 			return DoButton_Menu(&s_aActions[Index], Localize(pText), 0, &Row, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5, 0,
 				Active ? ColorRGBA(1, 0, 0, .5f) : ColorRGBA(1, 1, 1, .5f));
 		};
@@ -734,11 +741,11 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			if(Card(Left, g_Config.m_AvoidAfkProtection ? 135 : 115, "Main"))
 			{
 				Body.HSplitTop(5, nullptr, &Body);
-				if(Action(g_Config.m_AvoidFreeze ? "Stop" : "Enable", 5, g_Config.m_AvoidFreeze))
+				if(Action(g_Config.m_AvoidFreeze ? "Stop" : "Enable", 5, g_Config.m_AvoidFreeze, g_Config.m_AvoidAgentType == 1 ? "Enable legit gores bot" : nullptr))
 					g_Config.m_AvoidFreeze ^= 1;
 				Body.HSplitTop(5, nullptr, &Body);
-				Check(g_Config.m_AvoidPlayerPrediction, "Player Prediction");
-				Check(g_Config.m_AvoidAfkProtection, "Afk protection");
+				Check(g_Config.m_AvoidPlayerPrediction, "Player Prediction", false, g_Config.m_AvoidAgentType == 1 ? "Different from settings player prediction - this completely removes all characters" : nullptr);
+				Check(g_Config.m_AvoidAfkProtection, "Afk protection", false, g_Config.m_AvoidAgentType == 1 ? "Disables your bot in x seconds. Doesn't work if you are gonna freeze before x seconds passes." : nullptr);
 				if(g_Config.m_AvoidAfkProtection)
 					LogSlider(g_Config.m_AvoidAfkTime, "Seconds", 1, 300, true);
 			}
@@ -746,17 +753,17 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			{
 				if(Card(Left, 105, "Settings", "https://krxclient.gitbook.io/docs/ultimate-features/avoid/legit"))
 				{
-					LogSlider(g_Config.m_AvoidLegitCheckTicks, "Check ticks", 1, 50);
-					Check(g_Config.m_AvoidLegitHook, "Hook");
-					Check(g_Config.m_AvoidLegitDirection, "Direction");
+					LogSlider(g_Config.m_AvoidLegitCheckTicks, "Check ticks", 1, 50, false, "How many inputs to check");
+					Check(g_Config.m_AvoidLegitHook, "Hook", false, "Enables hook assistance.");
+					Check(g_Config.m_AvoidLegitDirection, "Direction", false, "Enables direction assistance.");
 				}
 				if(Card(Right, g_Config.m_AvoidLegitUnfreeze ? 125 : 105, "Tiles"))
 				{
 					Check(g_Config.m_AvoidLegitTeles, "Teles");
 					Check(g_Config.m_AvoidLegitDeath, "Death");
-					Check(g_Config.m_AvoidLegitUnfreeze, "Unfreeze");
+					Check(g_Config.m_AvoidLegitUnfreeze, "Unfreeze", false, "Amount of ticks to simulate to find an unfreeze tile");
 					if(g_Config.m_AvoidLegitUnfreeze)
-						LogSlider(g_Config.m_AvoidLegitUnfreezeTicks, "Ticks", 1, 50, true);
+						LogSlider(g_Config.m_AvoidLegitUnfreezeTicks, "Ticks", 1, 50, true, "How many ticks to simulate forward to check for unfreeze");
 				}
 				if(Card(Right, 145, "Priority"))
 				{
@@ -871,7 +878,7 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			if(Ui()->DoButton_FontIcon(&s_aTransport[0], g_Config.m_KrxRecordReplay ? FontIcon::STOP : FontIcon::CIRCLE_PLAY, 0, &Buttons[0], BUTTONFLAG_LEFT))
 				g_Config.m_KrxRecordReplay ^= 1;
 			Ui()->DoToolTip(&s_aTransport[0], &Buttons[0], Localize(g_Config.m_KrxRecordReplay ? "Stop recording TAS" : "Start recording TAS"));
-			if(DoButton_Menu(&s_aTransport[1], g_Config.m_KrxTasPause ? Localize("Unpause") : Localize("Pause"), 0, &Buttons[1], BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5, 0, g_Config.m_KrxTasPause ? ColorRGBA(1, 0, 0, .5f) : ColorRGBA(1, 1, 1, .5f)))
+			if(DoButton_Menu(&s_aTransport[1], g_Config.m_KrxTasPause ? "Unpause" : "Pause", 0, &Buttons[1], BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5, 0, g_Config.m_KrxTasPause ? ColorRGBA(1, 0, 0, .5f) : ColorRGBA(1, 1, 1, .5f)))
 				g_Config.m_KrxTasPause ^= 1;
 			const bool FentBusy = GameClient()->m_Fent.Busy();
 			if(DoButton_Menu(&s_aTransport[2], g_Config.m_KrxLoadReplay ? Localize("Stop replay") : Localize("Playback replay"), 0, &Buttons[2], BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5, 0, g_Config.m_KrxLoadReplay ? ColorRGBA(1, 0, 0, .5f) : ColorRGBA(1, 1, 1, .5f)) && !FentBusy)
@@ -1183,20 +1190,19 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 			Key(9, "Auto Edge:", "+toggle krx_autoedge 1 0", "toggle krx_autoedge 1 0");
 			Key(10, "Laser Unfreeze Bot:", "toggle krx_unfreezebot 1 0");
 		}
-		if(Card(Right, g_Config.m_KrxPredictionAdvancedSettings ? 245.0f : 145.0f, "Settings", "https://krxclient.gitbook.io/docs/features/settings"))
+		if(Card(Right, g_Config.m_KrxPredictionAdvancedSettings ? 225.0f : 125.0f, "Settings", "https://krxclient.gitbook.io/docs/features/settings"))
 		{
 			Check(g_Config.m_KrxPredictionTeleports, "Teleport prediction", false, "Enables global teleport support, when disabled teles are treated like freeze");
 			Check(g_Config.m_KrxPredictionAdvancedSettings, "Advanced settings", false, "Shows advanced prediction settings");
 			if(g_Config.m_KrxPredictionAdvancedSettings)
 			{
-				Check(g_Config.m_KrxPredictionDeathTile, "Death tile prediction", false, "Enables global death tile support, when disabled death tile isn't predicted by client");
-				Check(g_Config.m_KrxPredictionHeart, "Heart tile prediction", false, "Enables global heart tile support, disable when heart tile doesn't freeze");
-				Check(g_Config.m_KrxPredictionMoveRestriction, "Move restrictions prediction", false, "Recommended for speed: OFF | When off removes predicting the stopper tiles");
-				Check(g_Config.m_KrxPredictionPlayers, "Player loop", false, "Recommended for speed: OFF | When off removes checking player collisions");
-				LogSlider(g_Config.m_ClPredictionMargin, "Prediction margin", 20, 300, false, "Minimum 20 margin is required for bots to work properly");
+				Check(g_Config.m_KrxPredictionDeathTile, "Death tile prediction", true, "Enables global death tile support, when disabled death tile isn't predicted by client");
+				Check(g_Config.m_KrxPredictionHeart, "Heart tile prediction", true, "Enables global heart tile support, disable when heart tile doesn't freeze");
+				Check(g_Config.m_KrxPredictionMoveRestriction, "Move restrictions prediction", true, "Recommended for speed: OFF | When off removes predicting the stopper tiles");
+				Check(g_Config.m_KrxPredictionPlayers, "Player loop", true, "Recommended for speed: OFF | When off removes checking player collisions");
+				LogSlider(g_Config.m_ClPredictionMargin, "Prediction margin", 20, 300, true, "Minimum 20 margin is required for bots to work properly");
 			}
 			LogSlider(g_Config.m_KrxBalanceBotOffset, "Balance Bot Offset", 1, 10);
-			Check(g_Config.m_KrxHookNearestCollision, "Aim at nearest hookable surface");
 			LogSlider(g_Config.m_KrxHookNearestFov, "Hook Nearest Fov", 1, 360);
 		}
 		static int s_InitialRpcId = g_Config.m_KrxDiscordRpcId;
@@ -1233,22 +1239,21 @@ void CMenus::RenderSettingsKrx(CUIRect MainView)
 				}
 			}
 		}
-		// Explicit OpenKRX additions remain separate from recovered KRX cards.
-		if(Card(Right, 105.0f, "Flow Field Benchmark"))
+		if(Card(Right, 85.0f, "Chat ads"))
 		{
-			static CButtonContainer s_FlowBenchmark;
-			Slider(g_Config.m_KrxFlowFieldBenchmarkRuns, "Flow field runs", 1, 100);
-			Body.HSplitTop(20, &Row, &Body);
-			if(DoButton_Menu(&s_FlowBenchmark, Localize("Benchmark flow field"), 0, &Row))
-				g_Config.m_KrxFlowFieldBenchmark = 1;
-			Body.HSplitTop(20, &Row, &Body);
-			Ui()->DoLabel(&Row, Localize("Results appear in the F1 console."), 12, TEXTALIGN_ML);
-		}
-		if(Card(Left, 100.0f, "OpenKRX"))
-		{
-			Check(g_Config.m_RocketPreserveJump, "Keep manual jump with Rocket Save");
-			Check(g_Config.m_RocketRestoreWeapon, "Restore weapon after Rocket Save");
-			Check(g_Config.m_AvoidDebug, "Record Avoid decisions");
+			Check(g_Config.m_KrxSendAds, "Advertise OpenKRX");
+			Body.HSplitTop(20.0f, &Row, &Body);
+			CUIRect Label, Track;
+			Row.VSplitMid(&Label, &Track, 5.0f);
+			int &Interval = g_Config.m_KrxAdInterval;
+			constexpr int MaxInterval = 30;
+			Interval = round_to_int(Ui()->DoScrollbarH(&Interval, &Track, Interval / (float)MaxInterval) * MaxInterval);
+			char aLabel[128];
+			if(Interval == 0)
+				str_copy(aLabel, Localize("Random (1–5 min)"));
+			else
+				str_format(aLabel, sizeof(aLabel), Localize("Interval: %d min"), Interval);
+			Ui()->DoLabel(&Label, aLabel, 14.0f, TEXTALIGN_ML);
 		}
 	}
 	Scroll.End();

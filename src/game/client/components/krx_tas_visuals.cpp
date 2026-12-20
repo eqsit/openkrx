@@ -376,7 +376,7 @@ namespace OpenKrx
 		}
 		if(!m_pInitialWorld)
 		{
-			Message("TAS: Replay start state unavailable. Load a valid replay on its map first.");
+			Message("TAS: Replay start state unavailable. Load a valid replay on its map first.", 2);
 			return false;
 		}
 		// The live world and the current TAS cursor can both have moved since

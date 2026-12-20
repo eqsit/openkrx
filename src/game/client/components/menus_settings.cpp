@@ -9,6 +9,7 @@
 
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
+#include <engine/textrender.h>
 
 #include <game/client/animstate.h>
 #include <game/client/components/menu_background.h>
@@ -65,10 +66,15 @@ void CMenus::RenderSettings(CUIRect MainView)
 		{SETTINGS_ASSETS, Localize("Assets")},
 		{SETTINGS_PROFILES, Localize("Profiles")},
 		{SETTINGS_KRX, "KRX"},
-		{SETTINGS_OTHER, "Other"},
 		{SETTINGS_CREDITS, Localize("Credits")},
 	};
-	static_assert(std::size(aTabs) == SETTINGS_LENGTH);
+	// Keep saved page IDs stable, including Profiles after the retired Other page.
+	static_assert(std::size(aTabs) + 1 == SETTINGS_LENGTH);
+	if(g_Config.m_UiSettingsPage == SETTINGS_OTHER)
+	{
+		g_Config.m_UiSettingsPage = SETTINGS_KRX;
+		g_Config.m_KrxMenuTab = 5;
+	}
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
 
 	for(const auto &[Page, pLabel] : aTabs)
@@ -141,38 +147,6 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_RESERVED0);
 		RenderSettingsKrx(MainView);
-	}
-	else if(g_Config.m_UiSettingsPage == SETTINGS_OTHER)
-	{
-		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_RESERVED0);
-		CUIRect Row, Label;
-		MainView.HSplitTop(24.0f, &Row, &MainView);
-		Row.VSplitLeft(90.0f, &Label, &Row);
-		Ui()->DoLabel(&Label, "Telegram", 14.0f, TEXTALIGN_ML);
-		Row.VSplitLeft(135.0f, &Button, nullptr);
-		static CButtonContainer s_TelegramButton;
-		if(DoButton_Menu(&s_TelegramButton, "@openclients", 0, &Button))
-			Client()->ViewLink("https://t.me/openclients");
-
-		MainView.HSplitTop(8.0f, nullptr, &MainView);
-		MainView.HSplitTop(20.0f, &Button, &MainView);
-		if(DoButton_CheckBox(&g_Config.m_KrxSendAds, Localize("Client ads in chat"), g_Config.m_KrxSendAds, &Button))
-			g_Config.m_KrxSendAds ^= 1;
-		MainView.HSplitTop(6.0f, nullptr, &MainView);
-		MainView.HSplitTop(20.0f, &Row, &MainView);
-		CUIRect Slider;
-		Row.VSplitLeft(Row.w * 0.6f, &Label, &Slider);
-		constexpr int MaxInterval = 30;
-		int &Interval = g_Config.m_KrxAdInterval;
-		Interval = round_to_int(Ui()->DoScrollbarH(&Interval, &Slider, Interval / (float)MaxInterval) * MaxInterval);
-		char aValue[128];
-		if(Interval == 0)
-			str_copy(aValue, Localize("Random (1–5 min)"));
-		else
-			str_format(aValue, sizeof(aValue), Localize("%d min"), Interval);
-		char aLabel[160];
-		str_format(aLabel, sizeof(aLabel), "%s — %s", Localize("Ad interval"), aValue);
-		Ui()->DoLabel(&Label, aLabel, 14.0f, TEXTALIGN_ML);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_CREDITS)
 	{
@@ -482,11 +456,9 @@ void CMenus::OnConsoleInit()
 			Profile.m_Skin = pResult->GetString(4);
 			Profile.m_Name = pResult->GetString(5);
 			Profile.m_Clan = pResult->GetString(6);
-			auto vProfiles = pSelf->m_vTeeProfiles;
-			vProfiles.push_back(std::move(Profile));
-			pSelf->SaveTeeProfiles(std::move(vProfiles));
+			pSelf->m_vTeeProfiles.push_back(std::move(Profile));
 		},
-		this, "Save a tee appearance and identity profile");
+		this, "Add a profile");
 }
 
 void CMenus::LoadTeeProfiles()
@@ -579,167 +551,197 @@ bool CMenus::SaveTeeProfiles(std::vector<CTeeProfile> vProfiles)
 void CMenus::RenderSettingsProfiles(CUIRect MainView)
 {
 	LoadTeeProfiles();
+	CUIRect Preview, Options, Actions, Row, List, Footer;
+	MainView.HSplitTop(140.0f, &Preview, &MainView);
+	Preview.VSplitLeft(std::min(250.0f, Preview.w - 320.0f), &Preview, &Options);
+	Options.VSplitLeft(20.0f, nullptr, &Options);
+	Options.VSplitLeft(160.0f, &Options, &Actions);
+	Actions.VSplitLeft(std::min(150.0f, Actions.w), &Actions, nullptr);
+	MainView.HSplitTop(50.0f, &Row, &List);
+	List.HSplitBottom(15.0f, &List, nullptr);
+	MainView.HSplitBottom(25.0f, nullptr, &Footer);
+	Footer.y += 15.0f;
 
-	CUIRect Row, Left, Right;
-	static CButtonContainer s_Main, s_Dummy;
-	MainView.HSplitTop(24.0f, &Row, &MainView);
-	Row.VSplitMid(&Left, &Right, 4.0f);
-	if(DoButton_Menu(&s_Main, Localize("Player"), !m_TeeProfileDummy, &Left))
-		m_TeeProfileDummy = false;
-	if(DoButton_Menu(&s_Dummy, Localize("Dummy"), m_TeeProfileDummy, &Right))
-		m_TeeProfileDummy = true;
-	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	CUIRect Dummy, Colors;
+	Row.HSplitTop(13.0f, nullptr, &Row);
+	Row.HSplitTop(22.0f, &Row, nullptr);
+	Row.VSplitLeft(100.0f, &Dummy, &Colors);
+	Colors.VSplitLeft(150.0f, &Colors, nullptr);
+	if(DoButton_CheckBox(&m_Dummy, Localize("Dummy"), m_Dummy, &Dummy))
+	{
+		m_Dummy = !m_Dummy;
+		m_SkinListScrollToSelected = true;
+	}
 
-	auto &Skin = m_TeeProfileDummy ? g_Config.m_ClDummySkin : g_Config.m_ClPlayerSkin;
-	auto &Name = m_TeeProfileDummy ? g_Config.m_ClDummyName : g_Config.m_PlayerName;
-	auto &Clan = m_TeeProfileDummy ? g_Config.m_ClDummyClan : g_Config.m_PlayerClan;
-	auto &Flag = m_TeeProfileDummy ? g_Config.m_ClDummyCountry : g_Config.m_PlayerCountry;
-	auto &Emote = m_TeeProfileDummy ? g_Config.m_ClDummyDefaultEyes : g_Config.m_ClPlayerDefaultEyes;
-	auto &UseColor = m_TeeProfileDummy ? g_Config.m_ClDummyUseCustomColor : g_Config.m_ClPlayerUseCustomColor;
-	auto &Body = m_TeeProfileDummy ? g_Config.m_ClDummyColorBody : g_Config.m_ClPlayerColorBody;
-	auto &Feet = m_TeeProfileDummy ? g_Config.m_ClDummyColorFeet : g_Config.m_ClPlayerColorFeet;
+	auto &Skin = m_Dummy ? g_Config.m_ClDummySkin : g_Config.m_ClPlayerSkin;
+	auto &Name = m_Dummy ? g_Config.m_ClDummyName : g_Config.m_PlayerName;
+	auto &Clan = m_Dummy ? g_Config.m_ClDummyClan : g_Config.m_PlayerClan;
+	auto &Flag = m_Dummy ? g_Config.m_ClDummyCountry : g_Config.m_PlayerCountry;
+	auto &Emote = m_Dummy ? g_Config.m_ClDummyDefaultEyes : g_Config.m_ClPlayerDefaultEyes;
+	auto &UseColor = m_Dummy ? g_Config.m_ClDummyUseCustomColor : g_Config.m_ClPlayerUseCustomColor;
+	auto &Body = m_Dummy ? g_Config.m_ClDummyColorBody : g_Config.m_ClPlayerColorBody;
+	auto &Feet = m_Dummy ? g_Config.m_ClDummyColorFeet : g_Config.m_ClPlayerColorFeet;
+	if(DoButton_CheckBox(&UseColor, Localize("Custom colors"), UseColor, &Colors))
+	{
+		UseColor ^= 1;
+		SetNeedSendInfo();
+	}
 
-	CTeeProfile Current{UseColor ? static_cast<int>(Body) : -1, UseColor ? static_cast<int>(Feet) : -1, Flag, Emote, Skin, Name, Clan};
+	const auto Filter = [&](int &Value, const char *pLabel) {
+		Options.HSplitTop(22.0f, &Row, &Options);
+		if(DoButton_CheckBox(&Value, pLabel, Value, &Row))
+			Value ^= 1;
+	};
+	Filter(g_Config.m_ClProfileSkin, "Save/Load Skin");
+	Filter(g_Config.m_ClProfileColors, "Save/Load Colors");
+	Filter(g_Config.m_ClProfileEmote, "Save/Load Emote");
+	Filter(g_Config.m_ClProfileName, "Save/Load Name");
+	Filter(g_Config.m_ClProfileClan, "Save/Load Clan");
+	Filter(g_Config.m_ClProfileFlag, "Save/Load Flag");
+
+	// The color switch belongs to the tee. A profile stores the palette independently.
+	const CTeeProfile Current{(int)Body, (int)Feet, Flag, Emote, Skin, Name, Clan};
 	const bool Selected = m_SelectedTeeProfile >= 0 && m_SelectedTeeProfile < (int)m_vTeeProfiles.size();
 	CTeeProfile After = Current;
 	if(Selected)
 	{
 		const auto &Profile = m_vTeeProfiles[m_SelectedTeeProfile];
-		if(g_Config.m_ClProfileSkin)
+		if(g_Config.m_ClProfileSkin && !Profile.m_Skin.empty())
 			After.m_Skin = Profile.m_Skin;
-		if(g_Config.m_ClProfileName)
+		if(g_Config.m_ClProfileName && !Profile.m_Name.empty())
 			After.m_Name = Profile.m_Name;
-		if(g_Config.m_ClProfileClan)
+		if(g_Config.m_ClProfileClan && !Profile.m_Clan.empty())
 			After.m_Clan = Profile.m_Clan;
-		if(g_Config.m_ClProfileFlag)
+		if(g_Config.m_ClProfileFlag && Profile.m_Flag != -2)
 			After.m_Flag = Profile.m_Flag;
 		if(g_Config.m_ClProfileEmote && Profile.m_Emote >= 0)
-			After.m_Emote = std::clamp(Profile.m_Emote, 0, (int)EMOTE_BLINK);
-		if(g_Config.m_ClProfileColors)
+			After.m_Emote = std::min(Profile.m_Emote, (int)EMOTE_BLINK);
+		if(g_Config.m_ClProfileColors && Profile.m_Body != -1 && Profile.m_Feet != -1)
 		{
 			After.m_Body = Profile.m_Body;
 			After.m_Feet = Profile.m_Feet;
 		}
 	}
 
-	const auto Preview = [&](CUIRect Area, const char *pTitle, const CTeeProfile &Profile) {
-		Area.Draw(ColorRGBA(0, 0, 0, 0.2f), IGraphics::CORNER_ALL, 5);
-		Area.Margin(6.0f, &Area);
-		CUIRect Title, Caption;
-		Area.HSplitTop(18.0f, &Title, &Area);
-		Ui()->DoLabel(&Title, pTitle, 14.0f, TEXTALIGN_MC);
-		Area.HSplitBottom(17.0f, &Area, &Caption);
-		const std::string Label = Profile.m_Clan.empty() ? Profile.m_Name : Profile.m_Name + " · " + Profile.m_Clan;
-		Ui()->DoLabel(&Caption, Label.c_str(), 11.0f, TEXTALIGN_MC);
+	const auto DrawTee = [&](const CTeeProfile &Profile, vec2 Pos, bool Custom) {
 		CTeeRenderInfo Info;
-		Info.Apply(GameClient()->m_Skins.Find(Profile.m_Skin.c_str()));
-		Info.ApplyColors(Profile.m_Body != -1 && Profile.m_Feet != -1, Profile.m_Body, Profile.m_Feet);
-		Info.m_Size = 38.0f;
+		Info.Apply(GameClient()->m_Skins.Find(Profile.m_Skin.empty() ? Skin : Profile.m_Skin.c_str()));
+		Info.ApplyColors(Custom, Profile.m_Body, Profile.m_Feet);
+		Info.m_Size = 50.0f;
 		vec2 Offset;
 		CRenderTools::GetRenderTeeOffsetToRenderedTee(CAnimState::GetIdle(), &Info, Offset);
-		RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, std::clamp(Profile.m_Emote, 0, (int)EMOTE_BLINK), vec2(1, 0),
-			vec2(Area.x + Area.w / 2.0f, Area.y + Area.h / 2.0f + Offset.y));
+		RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, std::clamp(Profile.m_Emote, 0, (int)EMOTE_BLINK), vec2(1, 0), Pos + Offset);
 	};
-	MainView.HSplitTop(84.0f, &Row, &MainView);
-	Row.VSplitMid(&Left, &Right, 6.0f);
-	Preview(Left, Localize("Your profile"), Current);
-	Preview(Right, Localize("After Load"), After);
-	MainView.HSplitTop(6.0f, nullptr, &MainView);
-
-	struct CFilter
+	const auto DrawFlag = [&](const CTeeProfile &Profile, float X, float Y) {
+		if(Profile.m_Flag != -2)
+			GameClient()->m_CountryFlags.Render(Profile.m_Flag, ColorRGBA(1, 1, 1, 1), X, Y, 40.0f, 20.0f);
+	};
+	const auto DrawPreview = [&](const CTeeProfile &Profile, const char *pTitle) {
+		CUIRect Title, Area, Details;
+		Preview.HSplitTop(10.0f, &Title, &Preview);
+		Ui()->DoLabel(&Title, pTitle, 14.0f, TEXTALIGN_ML);
+		Preview.HSplitTop(50.0f, &Area, &Preview);
+		DrawTee(Profile, vec2(Area.x + 20, Area.y + 25), UseColor != 0);
+		DrawFlag(Profile, Area.x + 46, Area.y + 15);
+		Area.VSplitLeft(90.0f, nullptr, &Details);
+		Details.y -= 5.0f;
+		for(const auto &Label : {"Name: " + Profile.m_Name, "Clan: " + Profile.m_Clan, "Skin: " + Profile.m_Skin})
+		{
+			Details.HSplitTop(20.0f, &Row, &Details);
+			Ui()->DoLabel(&Row, Label.c_str(), 15.0f, TEXTALIGN_ML);
+		}
+	};
+	DrawPreview(Current, Localize("Your profile"));
+	if(Selected)
 	{
-		int *m_pValue;
-		const char *m_pLabel;
-	};
-	const CFilter aFilters[] = {
-		{&g_Config.m_ClProfileSkin, Localize("Skin")},
-		{&g_Config.m_ClProfileColors, Localize("Colors")},
-		{&g_Config.m_ClProfileEmote, Localize("Emote")},
-		{&g_Config.m_ClProfileName, Localize("Name")},
-		{&g_Config.m_ClProfileClan, Localize("Clan")},
-		{&g_Config.m_ClProfileFlag, Localize("Flag")},
-	};
-	for(size_t i = 0; i < std::size(aFilters); i += 2)
-	{
-		MainView.HSplitTop(19.0f, &Row, &MainView);
-		Row.VSplitMid(&Left, &Right, 6);
-		for(const auto &[Filter, Area] : {std::pair{aFilters[i], Left}, std::pair{aFilters[i + 1], Right}})
-			if(DoButton_CheckBox(Filter.m_pValue, Filter.m_pLabel, *Filter.m_pValue, &Area))
-				*Filter.m_pValue ^= 1;
+		Preview.HSplitTop(20.0f, nullptr, &Preview);
+		DrawPreview(After, "After Load");
 	}
 
-	CUIRect Actions, Status;
-	MainView.HSplitBottom(18.0f, &MainView, &Status);
-	MainView.HSplitBottom(24.0f, &MainView, &Actions);
-	MainView.HSplitBottom(5.0f, &MainView, nullptr);
-	static CListBox s_Profiles;
-	s_Profiles.DoStart(22.0f, m_vTeeProfiles.size(), 1, 2, m_SelectedTeeProfile, &MainView);
-	for(const auto &Profile : m_vTeeProfiles)
-	{
-		const auto Item = s_Profiles.DoNextItem(&Profile);
-		if(!Item.m_Visible)
-			continue;
-		const std::string Label = Profile.m_Name.empty() ? Profile.m_Skin : Profile.m_Name + "  ·  " + Profile.m_Skin;
-		Ui()->DoLabel(&Item.m_Rect, Label.c_str(), 13.0f, TEXTALIGN_ML);
-	}
-	const int Selection = s_Profiles.DoEnd();
-
-	static CButtonContainer s_aButtons[5];
-	const char *apLabels[] = {Localize("Save"), Localize("Load"), Localize("Overwrite"), Localize("Delete"), Localize("Open file")};
-	int Action = -1;
-	for(int i = 0; i < (int)std::size(apLabels); ++i)
-	{
-		Actions.VSplitLeft(Actions.w / (std::size(apLabels) - i), &Row, &Actions);
-		Row.VSplitRight(3.0f, &Row, nullptr);
-		if((i == 0 || i == 4 || Selected) && DoButton_Menu(&s_aButtons[i], apLabels[i], 0, &Row))
-			Action = i;
-		else if(i > 0 && i < 4 && !Selected)
-			Ui()->DoLabel(&Row, apLabels[i], 12.0f, TEXTALIGN_MC);
-	}
-	if(Action == 1)
+	static CButtonContainer s_Load, s_Save, s_Delete, s_Override, s_File;
+	Actions.HSplitTop(30.0f, &Row, &Actions);
+	if(DoButton_Menu(&s_Load, Localize("Load"), 0, &Row) && Selected)
 	{
 		str_copy(Skin, After.m_Skin.c_str());
 		str_copy(Name, After.m_Name.c_str());
 		str_copy(Clan, After.m_Clan.c_str());
 		Flag = After.m_Flag;
 		Emote = After.m_Emote;
-		UseColor = After.m_Body != -1 && After.m_Feet != -1;
-		if(UseColor)
-		{
-			Body = After.m_Body;
-			Feet = After.m_Feet;
-		}
-		if(m_TeeProfileDummy)
-			m_NeedSendDummyinfo = true;
-		else
-			m_NeedSendinfo = true;
+		Body = After.m_Body;
+		Feet = After.m_Feet;
+		m_SkinListScrollToSelected = true;
+		SetNeedSendInfo();
 	}
-	else if(Action == 4)
+	Actions.HSplitTop(5.0f, nullptr, &Actions);
+	Actions.HSplitTop(30.0f, &Row, &Actions);
+	const bool Save = DoButton_Menu(&s_Save, Localize("Save"), 0, &Row);
+	Actions.HSplitTop(5.0f, nullptr, &Actions);
+	Actions.HSplitTop(22.0f, &Row, &Actions);
+	if(DoButton_CheckBox(&m_EnableProfileDeleting, "Enable Deleting", m_EnableProfileDeleting, &Row))
+		m_EnableProfileDeleting = !m_EnableProfileDeleting;
+	bool Delete = false, Override = false;
+	if(m_EnableProfileDeleting)
 	{
-		if(Storage()->FileExists(PROFILES_FILE, IStorage::TYPE_SAVE) || SaveTeeProfiles(m_vTeeProfiles))
-		{
-			char aPath[IO_MAX_PATH_LENGTH];
-			Storage()->GetCompletePath(IStorage::TYPE_SAVE, PROFILES_FILE, aPath, sizeof(aPath));
-			Client()->ViewFile(aPath);
-		}
+		Actions.HSplitTop(5.0f, nullptr, &Actions);
+		Actions.HSplitTop(28.0f, &Row, &Actions);
+		Delete = DoButton_Menu(&s_Delete, Localize("Delete"), 0, &Row) && Selected;
+		Actions.HSplitTop(5.0f, nullptr, &Actions);
+		Actions.HSplitTop(28.0f, &Row, &Actions);
+		Override = DoButton_Menu(&s_Override, Localize("Override"), 0, &Row) && Selected;
 	}
-	else if(Action >= 0)
+	if(Save || Override || Delete)
 	{
 		auto vProfiles = m_vTeeProfiles;
-		if(Action == 0)
-			vProfiles.push_back(std::move(Current));
-		else if(Action == 2)
-			vProfiles[m_SelectedTeeProfile] = std::move(Current);
-		else
+		if(Delete)
 			vProfiles.erase(vProfiles.begin() + m_SelectedTeeProfile);
-		if(SaveTeeProfiles(std::move(vProfiles)))
+		else
 		{
-			m_SelectedTeeProfile = Action == 0 ? (int)m_vTeeProfiles.size() - 1 :
-				std::min(m_SelectedTeeProfile, (int)m_vTeeProfiles.size() - 1);
+			CTeeProfile Entry{g_Config.m_ClProfileColors ? (int)Body : -1, g_Config.m_ClProfileColors ? (int)Feet : -1,
+				g_Config.m_ClProfileFlag ? Flag : -2, g_Config.m_ClProfileEmote ? Emote : -1,
+				g_Config.m_ClProfileSkin ? Skin : "", g_Config.m_ClProfileName ? Name : "", g_Config.m_ClProfileClan ? Clan : ""};
+			if(Save)
+				vProfiles.push_back(std::move(Entry));
+			else
+				vProfiles[m_SelectedTeeProfile] = std::move(Entry);
+		}
+		if(SaveTeeProfiles(std::move(vProfiles)) && m_SelectedTeeProfile >= (int)m_vTeeProfiles.size())
+			m_SelectedTeeProfile = -1;
+	}
+
+	static CListBox s_Profiles;
+	s_Profiles.DoStart(50.0f, m_vTeeProfiles.size(), 4, 3, m_SelectedTeeProfile, &List);
+	for(const auto &Profile : m_vTeeProfiles)
+	{
+		const auto Item = s_Profiles.DoNextItem(&Profile);
+		if(!Item.m_Visible)
+			continue;
+		CUIRect Text = Item.m_Rect;
+		DrawTee(Profile, vec2(Text.x + 30, Text.y + 25), UseColor != 0 && Profile.m_Body != -1 && Profile.m_Feet != -1);
+		Text.VSplitLeft(55.0f, nullptr, &Text);
+		if(Profile.m_Flag != -2)
+		{
+			DrawFlag(Profile, Text.x + (Text.w - 40) / 2, Text.y + 27);
+			Text.h = 27.0f;
+		}
+		if(Profile.m_Name.empty() && Profile.m_Clan.empty())
+			Ui()->DoLabel(&Text, Profile.m_Skin.c_str(), 12.0f, TEXTALIGN_MC);
+		else
+		{
+			CUIRect Upper, Lower;
+			Text.HSplitMid(&Upper, &Lower);
+			Ui()->DoLabel(&Upper, Profile.m_Name.c_str(), 12.0f, TEXTALIGN_MC);
+			Ui()->DoLabel(&Lower, Profile.m_Clan.c_str(), 12.0f, TEXTALIGN_MC);
 		}
 	}
-	else
-		m_SelectedTeeProfile = Selection;
+	m_SelectedTeeProfile = s_Profiles.DoEnd();
+	Footer.VSplitLeft(130.0f, &Row, &Footer);
+	if(DoButton_Menu(&s_File, Localize("Profiles file"), 0, &Row) &&
+		(Storage()->FileExists(PROFILES_FILE, IStorage::TYPE_SAVE) || SaveTeeProfiles(m_vTeeProfiles)))
+	{
+		char aPath[IO_MAX_PATH_LENGTH];
+		Storage()->GetCompletePath(IStorage::TYPE_SAVE, PROFILES_FILE, aPath, sizeof(aPath));
+		Client()->ViewFile(aPath);
+	}
 	if(m_pTeeProfileStatus)
-		Ui()->DoLabel(&Status, Localize(m_pTeeProfileStatus), 12.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Footer, Localize(m_pTeeProfileStatus), 12.0f, TEXTALIGN_MC);
 }
