@@ -35,6 +35,7 @@ namespace OpenKrx
 		void OnShutdown() override;
 		// Called once at the end of the original SnapInput pipeline, before send.
 		bool ProcessInput();
+		void RestoreLiveInput();
 		CNetObj_PlayerInput NetworkInput() const;
 		bool Active() const;
 		CGameWorld *World() { return m_pWorld.get(); }

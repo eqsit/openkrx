@@ -32,6 +32,12 @@
 #include <filesystem>
 #include <memory>
 
+#if defined(CONF_FAMILY_WINDOWS)
+#include <windows.h>
+#elif defined(CONF_PLATFORM_LINUX)
+#include <unistd.h>
+#endif
+
 namespace OpenKrx
 {
 	namespace
@@ -114,9 +120,39 @@ namespace OpenKrx
 					return true;
 			return false;
 		}
-		// Bounds retained copies of the world, separate from the replay codec.
-		constexpr size_t SNAPSHOT_BUDGET = 256 * 1024 * 1024;
-		constexpr size_t MAX_RECORDED_SNAPSHOTS = 1000000;
+		// Ultimate compares the frame count with used physical bytes / 64.
+		// Our rewind history also retains whole worlds, so bound those separately.
+		struct CReplayLimits
+		{
+			uint64_t m_Frames;
+			uint64_t m_Bytes;
+		};
+
+		CReplayLimits ReplayLimits()
+		{
+			uint64_t Total = 0, Available = 0;
+#if defined(CONF_FAMILY_WINDOWS)
+			MEMORYSTATUSEX Memory{};
+			Memory.dwLength = sizeof(Memory);
+			if(GlobalMemoryStatusEx(&Memory))
+			{
+				Total = Memory.ullTotalPhys;
+				Available = Memory.ullAvailPhys;
+			}
+#elif defined(CONF_PLATFORM_LINUX)
+			const long Pages = sysconf(_SC_PHYS_PAGES);
+			const long FreePages = sysconf(_SC_AVPHYS_PAGES);
+			const long PageSize = sysconf(_SC_PAGESIZE);
+			if(Pages > 0 && FreePages >= 0 && PageSize > 0)
+			{
+				Total = (uint64_t)Pages * PageSize;
+				Available = (uint64_t)FreePages * PageSize;
+			}
+#endif
+			if(!Total || Total <= Available)
+				return {1000000, 256ULL << 20};
+			return {(Total - Available) / 64, std::min<uint64_t>(Total / 16, 2ULL << 30)};
+		}
 
 		size_t SnapshotBytes(CGameWorld &World)
 		{
@@ -278,8 +314,11 @@ namespace OpenKrx
 	bool CKrxTas::HasSnapshotRoom() const
 	{
 		const size_t Used = m_vSnapshotBytes.empty() ? 0 : m_vSnapshotBytes.back();
-		return m_vWorlds.size() < MAX_RECORDED_SNAPSHOTS &&
-		       Used < SNAPSHOT_BUDGET && SnapshotBytes(*m_pWorld) <= SNAPSHOT_BUDGET - Used;
+		static thread_local CReplayLimits Limits{};
+		if(m_vWorlds.size() % 256 == 0 || !Limits.m_Bytes)
+			Limits = ReplayLimits();
+		return m_vWorlds.size() < Limits.m_Frames &&
+		       Used < Limits.m_Bytes && SnapshotBytes(*m_pWorld) <= Limits.m_Bytes - Used;
 	}
 
 	void CKrxTas::StoreSnapshot()
@@ -426,6 +465,25 @@ namespace OpenKrx
 			m_pWorld->m_PredictedEvents.clear();
 	}
 
+	void CKrxTas::RestoreLiveInput()
+	{
+		if(!m_WasRecording)
+			return;
+		m_WasRecording = m_ForwardHeld = m_RewindHeld = false;
+		const int Slot = g_Config.m_ClDummy;
+		auto &Controls = GameClient()->m_Controls;
+		auto &Input = Controls.m_aInputData[Slot];
+		const auto Packet = NetworkInput();
+		// Editor clicks and weapon wheel events must never become live edges.
+		Input.m_Fire = Packet.m_Fire;
+		Input.m_NextWeapon = Packet.m_NextWeapon;
+		Input.m_PrevWeapon = Packet.m_PrevWeapon;
+		Input.m_TargetX = Packet.m_TargetX;
+		Input.m_TargetY = Packet.m_TargetY;
+		Controls.m_aLastData[Slot] = Packet;
+		Controls.m_aMousePos[Slot] = vec2(Input.m_TargetX, Input.m_TargetY);
+	}
+
 	bool CKrxTas::ProcessInput()
 	{
 		if(Client()->State() != IClient::STATE_ONLINE)
@@ -441,13 +499,6 @@ namespace OpenKrx
 		if(!Recording)
 		{
 			m_LastAutoSave = GameClient()->m_GameWorld.GameTick();
-			if(m_WasRecording)
-			{
-				Controls.m_aInputData[Slot].m_TargetX = m_NetworkBefore.m_TargetX;
-				Controls.m_aInputData[Slot].m_TargetY = m_NetworkBefore.m_TargetY;
-				Controls.m_aMousePos[Slot] = vec2(m_NetworkBefore.m_TargetX, m_NetworkBefore.m_TargetY);
-			}
-			m_WasRecording = false;
 			m_NetworkBefore = Controls.m_aInputData[Slot];
 			const int GameTick = Client()->PredGameTick(Slot);
 			const bool NewTick = m_LastPlaybackGameTick != GameTick;
@@ -480,7 +531,7 @@ namespace OpenKrx
 		// Save the existing recording before rewind, reset or the next input,
 		// using live ticks even when the TAS world is paused.
 		const int LiveTick = GameClient()->m_GameWorld.GameTick();
-		if(!g_Config.m_KrxAutoSaveReplayEnabled || !m_pWorld || m_Replay.m_aFrames[0].empty())
+		if(LiveTick < m_LastAutoSave || !g_Config.m_KrxAutoSaveReplayEnabled || !m_pWorld || m_Replay.m_aFrames[0].empty())
 			m_LastAutoSave = LiveTick;
 		else if(LiveTick - m_LastAutoSave >= (int64_t)g_Config.m_KrxAutoSaveReplayInterval * 50)
 		{
@@ -521,7 +572,14 @@ namespace OpenKrx
 			if(!GameClient()->m_GameWorld.GetCharacterById(m_aIds[Slot]))
 				return false;
 			if(!m_WasRecording)
+			{
 				m_NetworkBefore = Controls.m_aInputData[Slot];
+				const auto &Last = Controls.m_aLastData[Slot];
+				const unsigned Fire = Last.m_Fire;
+				m_NetworkBefore.m_Fire = (Fire + (Fire & 1U)) & INPUT_STATE_MASK;
+				m_NetworkBefore.m_NextWeapon = Last.m_NextWeapon;
+				m_NetworkBefore.m_PrevWeapon = Last.m_PrevWeapon;
+			}
 			if(!m_WasRecording && !g_Config.m_KrxTasRespawn)
 				GameClient()->m_Chat.SendChat(0, "/showall 1");
 			ClearReplay();
@@ -534,22 +592,32 @@ namespace OpenKrx
 				Input.m_Direction = Input.m_Jump = Input.m_Hook = 0;
 			m_aInputs = {Controls.m_aInputData[0], Controls.m_aInputData[1]};
 			for(int I = 0; I < 50; ++I)
-				Step(m_aInputs, true, false, 1, 1);
+				Step(m_aInputs, true, false);
 			g_Config.m_KrxTasPause = 0;
 			g_Config.m_KrxTasRespawn = 0;
 			m_WasRecording = true;
 		}
 		m_WasRecording = true;
 		m_aInputs = {Controls.m_aInputData[0], Controls.m_aInputData[1]};
-		const bool ForwardRequested = g_Config.m_KrxTasForward != 0;
-		if(!ForwardRequested)
-			m_ForwardHeld = false;
-		if(ForwardRequested && (!m_ForwardHeld || !g_Config.m_KrxTickControlStep))
-		{
-			Forward(g_Config.m_KrxTickControlTicks);
+		// Copy Moves compares editor counters, not the frozen live packet.
+		Controls.m_aLastData[Slot] = Controls.m_aInputData[Slot];
+		// Manual and automatic Forward share the same step latch. The
+		// automatic request consumes the flag even if the latch blocks it.
+		auto TryForward = [&](int Ticks, bool Automatic) {
+			if(!g_Config.m_KrxTasForward || !g_Config.m_KrxRecordReplay)
+			{
+				m_ForwardHeld = false;
+				return;
+			}
+			if(Automatic)
+				g_Config.m_KrxTasForward = 0;
+			if(m_ForwardHeld && g_Config.m_KrxTickControlStep)
+				return;
 			m_ForwardHeld = true;
-		}
-		if(g_Config.m_KrxTasAutoForward && !g_Config.m_KrxTasRewind)
+			Forward(Ticks);
+		};
+		TryForward(g_Config.m_KrxTickControlTicks, false);
+		if(g_Config.m_KrxTasAutoForward && !g_Config.m_KrxTasRewind && g_Config.m_KrxRecordReplay)
 		{
 			auto *pCharacter = m_pWorld->GetCharacterById(GameClient()->m_aLocalIds[Slot]);
 			if(pCharacter && pCharacter->m_FreezeTime > 0)
@@ -575,12 +643,8 @@ namespace OpenKrx
 						break;
 					}
 				}
-				g_Config.m_KrxTasForward = 0;
-				if(!m_ForwardHeld || !g_Config.m_KrxTickControlStep)
-				{
-					Forward(Ticks);
-					m_ForwardHeld = true;
-				}
+				g_Config.m_KrxTasForward = 1;
+				TryForward(Ticks, true);
 			}
 		}
 		if(g_Config.m_KrxTasRewind && (!m_RewindHeld || !g_Config.m_KrxTickControlStep))
@@ -666,8 +730,8 @@ namespace OpenKrx
 			return;
 		for(int I = 0; I < Ticks && g_Config.m_KrxRecordReplay; ++I)
 		{
-			// 2f1700 explicitly supplies one input, then records both characters.
-			Step(m_aInputs, true, false);
+			// Ultimate 355d30 simulates absolute slot zero during Forward.
+			Step(m_aInputs, true, false, 1, 1);
 			m_LastStep = time_get_nanoseconds().count();
 		}
 		if(g_Config.m_KrxTickControlPause && Ticks > 0)
@@ -760,8 +824,8 @@ namespace OpenKrx
 							char aMessage[128];
 							str_format(aMessage, sizeof(aMessage), "TAS: Go to proper position (distance = %2.f).", distance(pCharacter->Core()->m_Pos, m_Replay.m_aFrames[Slot][0].m_Position));
 							Message(aMessage, 2);
+							// Ultimate finishes the current dispatch before stopping.
 							g_Config.m_KrxLoadReplay = 0;
-							return;
 						}
 		++m_PlaybackTick;
 		m_PlaybackWasActive = true;

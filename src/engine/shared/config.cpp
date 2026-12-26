@@ -48,6 +48,16 @@ void SIntConfigVariable::CommandCallback(IConsole::IResult *pResult, void *pUser
 
 		int Value = pResult->GetInteger(0);
 
+		// Earlier builds stored seconds under the original on/off key.
+		if(Value >= 10 && Value <= 120 &&
+			(str_comp(pData->m_pScriptName, "krx_autosavereplay") == 0))
+		{
+			char aLine[64];
+			str_format(aLine, sizeof(aLine), "%s_interval %d", pData->m_pScriptName, Value);
+			pData->ExecuteLine(aLine);
+			return;
+		}
+
 		// do clamping
 		if(pData->m_Min != pData->m_Max)
 		{
@@ -70,6 +80,8 @@ void SIntConfigVariable::CommandCallback(IConsole::IResult *pResult, void *pUser
 void SIntConfigVariable::Register()
 {
 	m_pConsole->Register(m_pScriptName, "?i", m_Flags, CommandCallback, this, m_pHelp);
+	if(str_comp(m_pScriptName, "krx_autosavereplay") == 0)
+		m_pConsole->Register("openkrx_autosavereplay_enabled", "?i", m_Flags & ~CFGFLAG_SAVE, CommandCallback, this, m_pHelp);
 }
 
 bool SIntConfigVariable::IsDefault() const

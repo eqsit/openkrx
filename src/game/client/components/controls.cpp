@@ -286,6 +286,8 @@ void CControls::OnMessage(int Msg, void *pRawMsg)
 
 int CControls::SnapInput(int *pData)
 {
+	if(!g_Config.m_KrxRecordReplay)
+		GameClient()->m_Tas.RestoreLiveInput();
 	// 23e670 -> 2f7650: playback bypasses the live input/bot pipeline and
 	// always supplies a full input, including unchanged frames.
 	if(g_Config.m_KrxLoadReplay && !g_Config.m_KrxRecordReplay)
@@ -550,10 +552,6 @@ int CControls::SnapInput(int *pData)
 
 	// GoodCrack 23e670 -> 2f7750: TAS update precedes final packet copy.
 	GameClient()->m_Fent.Update();
-	// Copy Moves consumes the change since the preceding editor input.
-	// The packet sent to the server during recording has different counters.
-	if(g_Config.m_KrxRecordReplay)
-		m_aLastData[g_Config.m_ClDummy] = m_aInputData[g_Config.m_ClDummy];
 	const bool TasRecording = GameClient()->m_Tas.ProcessInput();
 	if(TasRecording)
 	{
