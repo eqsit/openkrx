@@ -57,7 +57,7 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId, const
 	int PredictionTick = (GameClient()->m_Tas.Active() ? GameClient()->m_Tas.World()->GameTick() : Client()->GetPredictionTick());
 
 	float Ct;
-	if(GameClient()->Predict() && GameClient()->AntiPingGrenade() && LocalPlayerInGame && !IsOtherTeam)
+	if(LocalPlayerInGame && !IsOtherTeam && (GameClient()->m_Tas.Active() || (GameClient()->Predict() && GameClient()->AntiPingGrenade())))
 		Ct = ((float)(PredictionTick - 1 - pCurrent->m_StartTick) + (GameClient()->m_Tas.Active() ? GameClient()->m_Tas.IntraTick() : Client()->PredIntraGameTick(g_Config.m_ClDummy))) / (float)Client()->GameTickSpeed();
 	else
 		Ct = (Client()->PrevGameTick(g_Config.m_ClDummy) - pCurrent->m_StartTick) / (float)Client()->GameTickSpeed() + s_LastGameTickTime;

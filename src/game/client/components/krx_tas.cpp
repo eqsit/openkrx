@@ -406,7 +406,20 @@ namespace OpenKrx
 			}
 		}
 		if(Record)
-			AppendFrame(aInputs);
+		{
+			// Forward applies only the selected absolute input slot. Keep the
+			// other tee's held input in the replay instead of recording an
+			// unapplied editor buffer.
+			auto aRecordedInputs = aInputs;
+			for(int Slot = 0; Slot < 2; ++Slot)
+			{
+				const int InputSlot = m_aReplayInputSlots[Slot];
+				if(InputSlot >= InputCount || !(InputMask & (1u << InputSlot)))
+					if(const auto *pCharacter = m_pWorld->GetCharacterById(m_aIds[Slot]))
+						aRecordedInputs[InputSlot] = pCharacter->DiagnosticSavedInput();
+			}
+			AppendFrame(aRecordedInputs);
+		}
 		if(Events)
 			HandleWorldEvents();
 		else
@@ -521,7 +534,7 @@ namespace OpenKrx
 				Input.m_Direction = Input.m_Jump = Input.m_Hook = 0;
 			m_aInputs = {Controls.m_aInputData[0], Controls.m_aInputData[1]};
 			for(int I = 0; I < 50; ++I)
-				Step(m_aInputs, true, false);
+				Step(m_aInputs, true, false, 1, 1);
 			g_Config.m_KrxTasPause = 0;
 			g_Config.m_KrxTasRespawn = 0;
 			m_WasRecording = true;

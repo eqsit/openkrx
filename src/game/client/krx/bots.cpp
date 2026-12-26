@@ -576,7 +576,7 @@ namespace OpenKrx
 	CNetObj_PlayerInput CMediumBots::FakeAim(CGameClient *pGameClient, CNetObj_PlayerInput Input)
 	{
 		CSlot &Current = State(pGameClient);
-		if(!g_Config.m_KrxFakeAim || Spectating(pGameClient) || !Playing(pGameClient, Input))
+		if(!g_Config.m_KrxFakeAim || g_Config.m_KrxRecordReplay || Spectating(pGameClient) || !Playing(pGameClient, Input))
 			return Input;
 		const int Slot = g_Config.m_ClDummy;
 		const int PreviousHook = pGameClient->m_Controls.m_aLastData[Slot].m_Hook;

@@ -356,6 +356,8 @@ CNetObj_PlayerInput CPilotBot::AdjustInput(CGameClient *pGameClient, CNetObj_Pla
 		m_PathTarget.reset();
 		pGameClient->m_Tas.ResetFollowPath();
 	}
+	if(!HasAvoidSnapshot(pGameClient))
+		return Input;
 	CGameWorld World;
 	CMovementSequenceSearch::PrepareWorld(pGameClient, World, ClientId);
 	auto *pLocal = World.GetCharacterById(ClientId);

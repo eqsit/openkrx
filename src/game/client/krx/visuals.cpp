@@ -224,9 +224,11 @@ namespace OpenKrx
 			const float Base = angle(GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy]);
 			for(int Sign : {-1, 1})
 			{
-				const vec2 End = Pos + direction(Base + Sign * g_Config.m_KrxAimbotFovHook * .01f) * (float)GameClient()->GetTuning(0)->m_HookLength;
+				const int HookTune = GameClient()->m_aTuning[0].m_HookLength;
+				const vec2 End = Pos + direction(Base + Sign * g_Config.m_KrxAimbotFovHook * .01f) * (float)HookTune;
 				vec2 At = End;
-				Collision()->IntersectLineTeleHook(Pos, End, &At, nullptr, nullptr);
+				int TeleNr = 0;
+				Collision()->IntersectLineTeleHook(Pos, End, &At, nullptr, &TeleNr);
 				WorldLine(Pos, At, ColorRGBA(0, 0, 0, .5f), 1);
 			}
 		}

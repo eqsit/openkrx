@@ -540,6 +540,12 @@ namespace OpenKrx
 		const auto &GateInput = GameClient()->m_Controls.m_aInputData[Slot];
 		if(AvoidGate(GameClient(), GateId, GateInput) != EAvoidGate::Pass)
 			return;
+		if(!HasAvoidSnapshot(GameClient()))
+		{
+			if(m_Done.load())
+				OnReset();
+			return;
+		}
 		if(m_Done.exchange(false))
 		{
 			if(m_Worker.valid())
